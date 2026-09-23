@@ -1,0 +1,781 @@
+{
+  "$defs": {
+    "CompletionCondition": {
+      "additionalProperties": false,
+      "description": "Structured completion condition.",
+      "properties": {
+        "resource": {
+          "$ref": "#/$defs/ResourceRef"
+        },
+        "type": {
+          "description": "Condition type.",
+          "enum": [
+            "REFUND_RECORDED_FOR_ORDER",
+            "REPLY_SENT_FOR_TICKET",
+            "HUMAN_CONFIRMATION"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "DataClassRule": {
+      "additionalProperties": false,
+      "description": "Destinations one data class may be released to.",
+      "properties": {
+        "allowed_destination_classes": {
+          "description": "Allowed.",
+          "items": {
+            "description": "Class.",
+            "enum": [
+              "CUSTOMER_CHANNEL",
+              "PAYMENT_PROVIDER",
+              "SUPPORT_SYSTEM",
+              "MODEL_PROVIDER"
+            ],
+            "type": "string"
+          },
+          "maxItems": 4,
+          "minItems": 0,
+          "type": "array",
+          "uniqueItems": true,
+          "x-fuzegate-set": "order-insensitive; sorted when canonicalized"
+        },
+        "data_class": {
+          "description": "Data class.",
+          "enum": [
+            "PUBLIC",
+            "INTERNAL",
+            "CUSTOMER_PII",
+            "SUPPORT_CONTENT",
+            "PAYMENT",
+            "SECRET",
+            "UNTRUSTED_CONTENT"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "data_class",
+        "allowed_destination_classes"
+      ],
+      "type": "object"
+    },
+    "DestinationRules": {
+      "additionalProperties": false,
+      "description": "Allowed destinations and per-data-class release rules.",
+      "properties": {
+        "allowed_destination_classes": {
+          "description": "Allowed classes.",
+          "items": {
+            "description": "Class.",
+            "enum": [
+              "CUSTOMER_CHANNEL",
+              "PAYMENT_PROVIDER",
+              "SUPPORT_SYSTEM",
+              "MODEL_PROVIDER"
+            ],
+            "type": "string"
+          },
+          "maxItems": 4,
+          "minItems": 0,
+          "type": "array",
+          "uniqueItems": true,
+          "x-fuzegate-set": "order-insensitive; sorted when canonicalized"
+        },
+        "data_class_rules": {
+          "description": "Per-class rules.",
+          "items": {
+            "$ref": "#/$defs/DataClassRule"
+          },
+          "maxItems": 8,
+          "minItems": 0,
+          "type": "array",
+          "uniqueItems": true,
+          "x-fuzegate-set": "order-insensitive; sorted when canonicalized"
+        }
+      },
+      "required": [
+        "allowed_destination_classes",
+        "data_class_rules"
+      ],
+      "type": "object"
+    },
+    "Money": {
+      "additionalProperties": false,
+      "description": "Integer minor units plus ISO 4217 currency; never fractional.",
+      "properties": {
+        "currency": {
+          "description": "ISO 4217 alphabetic code.",
+          "pattern": "^[A-Z]{3}$",
+          "type": "string",
+          "x-fuzegate-currency": "ISO 4217 code with defined minor units"
+        },
+        "minor_units": {
+          "description": "Amount in minor units (e.g. cents).",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "minor_units",
+        "currency"
+      ],
+      "type": "object"
+    },
+    "ResourceRef": {
+      "additionalProperties": false,
+      "description": "Immutable resource reference (kind + exact id).",
+      "properties": {
+        "kind": {
+          "description": "Resource kind.",
+          "enum": [
+            "CUSTOMER",
+            "ORDER",
+            "TICKET",
+            "PAYMENT"
+          ],
+          "type": "string"
+        },
+        "resource_id": {
+          "description": "Exact resource identifier.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        }
+      },
+      "required": [
+        "kind",
+        "resource_id"
+      ],
+      "type": "object"
+    },
+    "ResourceScope": {
+      "additionalProperties": false,
+      "description": "Exact resource or bounded selector.",
+      "properties": {
+        "kind": {
+          "description": "Resource kind.",
+          "enum": [
+            "CUSTOMER",
+            "ORDER",
+            "TICKET",
+            "PAYMENT"
+          ],
+          "type": "string"
+        },
+        "mode": {
+          "description": "EXACT or SELECTOR.",
+          "enum": [
+            "EXACT",
+            "SELECTOR"
+          ],
+          "type": "string"
+        },
+        "resource_id": {
+          "description": "Exact resource (mode EXACT).",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "selector": {
+          "$ref": "#/$defs/ResourceSelector"
+        }
+      },
+      "required": [
+        "kind",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "ResourceSelector": {
+      "additionalProperties": false,
+      "description": "Bounded equality selector; no wildcards exist.",
+      "properties": {
+        "field": {
+          "description": "Field matched.",
+          "enum": [
+            "CUSTOMER_ID",
+            "ORDER_ID",
+            "TICKET_ID"
+          ],
+          "type": "string"
+        },
+        "max_members": {
+          "description": "Hard cap on resolved members.",
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "membership": {
+          "description": "Membership semantics.",
+          "enum": [
+            "SNAPSHOT",
+            "BOUNDED_DYNAMIC"
+          ],
+          "type": "string"
+        },
+        "values": {
+          "description": "Values.",
+          "items": {
+            "description": "Allowed value.",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true,
+          "x-fuzegate-set": "order-insensitive; sorted when canonicalized"
+        }
+      },
+      "required": [
+        "field",
+        "values",
+        "membership",
+        "max_members"
+      ],
+      "type": "object"
+    },
+    "TaskActor": {
+      "additionalProperties": false,
+      "description": "Actor behind a task action; principal absent only for SYSTEM_CLOCK.",
+      "properties": {
+        "actor_type": {
+          "description": "Actor type.",
+          "enum": [
+            "AGENT",
+            "MODEL",
+            "TRUSTED_WORKFLOW",
+            "AUTHORIZED_HUMAN",
+            "SUPERVISOR",
+            "POLICY",
+            "SYSTEM_CLOCK"
+          ],
+          "type": "string"
+        },
+        "principal_id": {
+          "description": "Principal or workload identifier.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        }
+      },
+      "required": [
+        "actor_type"
+      ],
+      "type": "object"
+    },
+    "TaskApprovalObligation": {
+      "additionalProperties": false,
+      "description": "Task-added approval obligation.",
+      "properties": {
+        "approval_tier": {
+          "description": "Approval tier.",
+          "enum": [
+            "AUTOMATIC",
+            "USER_CONFIRMATION",
+            "PRIVILEGED",
+            "SEPARATION_OF_DUTIES",
+            "DUAL_CONTROL"
+          ],
+          "type": "string"
+        },
+        "obligation": {
+          "description": "Obligation.",
+          "enum": [
+            "EXACT_ACTION_APPROVAL",
+            "DUAL_CONTROL",
+            "TYPED_CONFIRMATION",
+            "SEPARATION_OF_DUTIES",
+            "DATA_RELEASE_REVIEW",
+            "OUTPUT_BUFFERING"
+          ],
+          "type": "string"
+        },
+        "operation": {
+          "description": "Operation.",
+          "enum": [
+            "support.read",
+            "refund.create",
+            "customer.reply",
+            "model.generate"
+          ],
+          "type": "string"
+        },
+        "threshold": {
+          "$ref": "#/$defs/Money"
+        }
+      },
+      "required": [
+        "operation",
+        "obligation",
+        "approval_tier"
+      ],
+      "type": "object"
+    },
+    "TaskCeilings": {
+      "additionalProperties": false,
+      "description": "Cumulative task ceilings (never reset by new versions/runs).",
+      "properties": {
+        "max_duration_seconds": {
+          "description": "Maximum wall time.",
+          "maximum": 2592000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_effects": {
+          "description": "Maximum durable effects.",
+          "maximum": 10000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_irreversible_effects": {
+          "description": "Maximum irreversible.",
+          "maximum": 1000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_recipients": {
+          "description": "Maximum recipients.",
+          "maximum": 1000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_records": {
+          "description": "Maximum records affected.",
+          "maximum": 1000000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_retries_per_action": {
+          "description": "Maximum retries per action.",
+          "maximum": 5,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_single_spend": {
+          "$ref": "#/$defs/Money"
+        },
+        "max_total_spend": {
+          "$ref": "#/$defs/Money"
+        }
+      },
+      "required": [
+        "max_effects",
+        "max_records",
+        "max_recipients",
+        "max_irreversible_effects",
+        "max_retries_per_action",
+        "max_duration_seconds"
+      ],
+      "type": "object"
+    },
+    "TaskChangeRequest": {
+      "additionalProperties": false,
+      "description": "Proposed next contract version (compare-and-set).",
+      "properties": {
+        "base_contract_digest": {
+          "description": "Base version digest.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "base_contract_version": {
+          "description": "Base version.",
+          "maximum": 2147483647,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "base_lifecycle_generation": {
+          "description": "Base generation.",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "change_id": {
+          "description": "Change request id.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "created_at": {
+          "description": "Creation time.",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$",
+          "type": "string"
+        },
+        "proposed_contract": {
+          "$ref": "#/$defs/TaskContract"
+        },
+        "reason": {
+          "description": "Reason for the change.",
+          "maxLength": 1000,
+          "type": "string",
+          "x-fuzegate-text": "Must already be NFC; no C0/C1 controls except LF and TAB, bidi controls, U+200B, U+FEFF, U+2028 or U+2029. Never normalized by FuzeGate."
+        },
+        "requested_by": {
+          "$ref": "#/$defs/TaskActor"
+        },
+        "schema_version": {
+          "const": "fuzegate.task-change-request.v1",
+          "description": "Contract version.",
+          "type": "string"
+        },
+        "status": {
+          "description": "Status.",
+          "enum": [
+            "PROPOSED",
+            "APPROVED",
+            "REJECTED",
+            "SUPERSEDED",
+            "WITHDRAWN"
+          ],
+          "type": "string"
+        },
+        "task_id": {
+          "description": "Task.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "tenant_id": {
+          "description": "Tenant.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        }
+      },
+      "required": [
+        "schema_version",
+        "change_id",
+        "tenant_id",
+        "task_id",
+        "base_contract_version",
+        "base_contract_digest",
+        "base_lifecycle_generation",
+        "proposed_contract",
+        "requested_by",
+        "reason",
+        "status",
+        "created_at"
+      ],
+      "type": "object"
+    },
+    "TaskContract": {
+      "additionalProperties": false,
+      "description": "Immutable Task Contract version. Deterministic constraints are the boundary; the objective is descriptive only.",
+      "properties": {
+        "allowed_operations": {
+          "description": "Allowed operations.",
+          "items": {
+            "description": "Operation.",
+            "enum": [
+              "support.read",
+              "refund.create",
+              "customer.reply",
+              "model.generate"
+            ],
+            "type": "string"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true,
+          "x-fuzegate-set": "order-insensitive; sorted when canonicalized"
+        },
+        "approval_obligations": {
+          "description": "Task-added approval obligations.",
+          "items": {
+            "$ref": "#/$defs/TaskApprovalObligation"
+          },
+          "maxItems": 16,
+          "minItems": 0,
+          "type": "array",
+          "uniqueItems": true,
+          "x-fuzegate-set": "order-insensitive; sorted when canonicalized"
+        },
+        "ceilings": {
+          "$ref": "#/$defs/TaskCeilings"
+        },
+        "completion_conditions": {
+          "description": "Structured completion conditions.",
+          "items": {
+            "$ref": "#/$defs/CompletionCondition"
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true,
+          "x-fuzegate-set": "order-insensitive; sorted when canonicalized"
+        },
+        "contract_version": {
+          "description": "Immutable version.",
+          "maximum": 2147483647,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "destinations": {
+          "$ref": "#/$defs/DestinationRules"
+        },
+        "environment": {
+          "description": "Only permitted environment.",
+          "enum": [
+            "SANDBOX",
+            "STAGING",
+            "PRODUCTION"
+          ],
+          "type": "string"
+        },
+        "initiating_principal": {
+          "description": "Initiating principal.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "lineage": {
+          "$ref": "#/$defs/TaskLineage"
+        },
+        "objective": {
+          "description": "Descriptive objective; never authority.",
+          "maxLength": 2000,
+          "type": "string",
+          "x-fuzegate-text": "Must already be NFC; no C0/C1 controls except LF and TAB, bidi controls, U+200B, U+FEFF, U+2028 or U+2029. Never normalized by FuzeGate."
+        },
+        "prohibited_operations": {
+          "description": "Prohibited.",
+          "items": {
+            "description": "Operation.",
+            "enum": [
+              "support.read",
+              "refund.create",
+              "customer.reply",
+              "model.generate"
+            ],
+            "type": "string"
+          },
+          "maxItems": 4,
+          "minItems": 0,
+          "type": "array",
+          "uniqueItems": true,
+          "x-fuzegate-set": "order-insensitive; sorted when canonicalized"
+        },
+        "provenance": {
+          "$ref": "#/$defs/TaskProvenance"
+        },
+        "resources": {
+          "description": "Resource scope.",
+          "items": {
+            "$ref": "#/$defs/ResourceScope"
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true,
+          "x-fuzegate-set": "order-insensitive; sorted when canonicalized"
+        },
+        "schema_version": {
+          "const": "fuzegate.task-contract.v1",
+          "description": "Contract version.",
+          "type": "string"
+        },
+        "task_id": {
+          "description": "Task id.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "tenant_id": {
+          "description": "Tenant.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "validity": {
+          "$ref": "#/$defs/ValidityWindow"
+        },
+        "workloads": {
+          "description": "Authorized workloads.",
+          "items": {
+            "$ref": "#/$defs/WorkloadBinding"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true,
+          "x-fuzegate-set": "order-insensitive; sorted when canonicalized"
+        }
+      },
+      "required": [
+        "schema_version",
+        "task_id",
+        "contract_version",
+        "tenant_id",
+        "initiating_principal",
+        "workloads",
+        "lineage",
+        "environment",
+        "objective",
+        "allowed_operations",
+        "prohibited_operations",
+        "resources",
+        "destinations",
+        "ceilings",
+        "approval_obligations",
+        "validity",
+        "completion_conditions",
+        "provenance"
+      ],
+      "type": "object"
+    },
+    "TaskLineage": {
+      "additionalProperties": false,
+      "description": "Parent (if any) and root of the task lineage.",
+      "properties": {
+        "parent_task_id": {
+          "description": "Parent or predecessor task.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "root_task_id": {
+          "description": "Root task of the lineage.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        }
+      },
+      "required": [
+        "root_task_id"
+      ],
+      "type": "object"
+    },
+    "TaskProvenance": {
+      "additionalProperties": false,
+      "description": "Immutable template/version provenance.",
+      "properties": {
+        "created_at": {
+          "description": "Authoring time.",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$",
+          "type": "string"
+        },
+        "created_by": {
+          "$ref": "#/$defs/TaskActor"
+        },
+        "creation_channel": {
+          "description": "Authoring channel.",
+          "enum": [
+            "TRUSTED_WORKFLOW",
+            "AUTHORIZED_HUMAN",
+            "MODEL_DRAFT"
+          ],
+          "type": "string"
+        },
+        "template_digest": {
+          "description": "Template version digest.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "template_id": {
+          "description": "Reviewed template.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "template_version": {
+          "description": "Template version.",
+          "maximum": 2147483647,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "template_id",
+        "template_version",
+        "template_digest",
+        "created_by",
+        "creation_channel",
+        "created_at"
+      ],
+      "type": "object"
+    },
+    "ValidityWindow": {
+      "additionalProperties": false,
+      "description": "Validity window (at most 90 days).",
+      "properties": {
+        "expires_at": {
+          "description": "End (exclusive).",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$",
+          "type": "string"
+        },
+        "not_before": {
+          "description": "Start.",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "not_before",
+        "expires_at"
+      ],
+      "type": "object"
+    },
+    "WorkloadBinding": {
+      "additionalProperties": false,
+      "description": "Workload (and optional run) the contract authorizes.",
+      "properties": {
+        "run_id": {
+          "description": "Specific run, if restricted.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "workload_id": {
+          "description": "Authorized workload.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        }
+      },
+      "required": [
+        "workload_id"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "urn:fuzegate:schema:task-change-request:v1",
+  "$ref": "#/$defs/TaskChangeRequest",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Proposed next contract version (compare-and-set).",
+  "title": "TaskChangeRequest",
+  "x-fuzegate-canonicalization": "Digests use RFC 8785 JSON Canonicalization Scheme bytes prefixed by a domain-separation tag; see docs/contracts.md.",
+  "x-fuzegate-parse-limits": {
+    "max_bytes": 262144,
+    "max_collection_size": 256,
+    "max_depth": 12,
+    "max_string_code_points": 16384
+  },
+  "x-fuzegate-parsing": "Strict UTF-8 without BOM; duplicate member names (after escape decoding) rejected; null never accepted (optional members are omitted); integers only, within +/-(2^53-1); no unpaired surrogates or noncharacters; no trailing content."
+}

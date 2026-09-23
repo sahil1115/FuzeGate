@@ -1,0 +1,11 @@
+# Executor service. Datasource settings come from the environment (SPRING_DATASOURCE_URL,
+# SPRING_DATASOURCE_USERNAME=fuzegate_executor, SPRING_DATASOURCE_PASSWORD) and FUZEGATE_ENVIRONMENT
+# is required; there are deliberately no defaults for either.
+spring:
+  application:
+    name: fuzegate-executor
+  config:
+    import: classpath:fuzegate-platform.yaml
+
+server:
+  port: 8081

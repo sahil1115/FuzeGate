@@ -1,0 +1,521 @@
+{
+  "$defs": {
+    "ActionIdentity": {
+      "additionalProperties": false,
+      "description": "Trusted identity derived from verified infrastructure.",
+      "properties": {
+        "delegation_chain": {
+          "description": "Ordered chain.",
+          "items": {
+            "description": "Delegating workload.",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          },
+          "maxItems": 8,
+          "minItems": 0,
+          "type": "array"
+        },
+        "initiating_principal": {
+          "description": "Initiating principal.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "parent_action_id": {
+          "description": "Parent action (delegation only).",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "run_id": {
+          "description": "Verified run.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "tenant_id": {
+          "description": "Tenant.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "workload_id": {
+          "description": "Verified workload identity.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "initiating_principal",
+        "workload_id",
+        "run_id",
+        "delegation_chain"
+      ],
+      "type": "object"
+    },
+    "CustomerReplyArguments": {
+      "additionalProperties": false,
+      "description": "Registered template plus bounded plain-text slots; recipient derived from the ticket.",
+      "properties": {
+        "fields": {
+          "additionalProperties": {
+            "description": "Plain-text slot value.",
+            "maxLength": 2000,
+            "type": "string",
+            "x-fuzegate-text": "Must already be NFC; no C0/C1 controls except LF and TAB, bidi controls, U+200B, U+FEFF, U+2028 or U+2029. Never normalized by FuzeGate."
+          },
+          "description": "Template slot values.",
+          "maxProperties": 8,
+          "propertyNames": {
+            "description": "Template slot name.",
+            "maxLength": 32,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,30}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          },
+          "type": "object"
+        },
+        "template_id": {
+          "description": "Registered template.",
+          "enum": [
+            "refund_confirmation.v1",
+            "status_update.v1",
+            "request_info.v1"
+          ],
+          "type": "string"
+        },
+        "ticket_id": {
+          "description": "Ticket identifier.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        }
+      },
+      "required": [
+        "ticket_id",
+        "template_id",
+        "fields"
+      ],
+      "type": "object"
+    },
+    "EffectEstimate": {
+      "additionalProperties": false,
+      "description": "Trusted upper bound of an action's effect.",
+      "properties": {
+        "durable_side_effects": {
+          "description": "Whether the effect persists.",
+          "type": "boolean"
+        },
+        "max_amount": {
+          "$ref": "#/$defs/Money"
+        },
+        "max_bytes": {
+          "description": "Maximum bytes.",
+          "maximum": 1073741824,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_recipients": {
+          "description": "Maximum recipients.",
+          "maximum": 1000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_records": {
+          "description": "Maximum records affected.",
+          "maximum": 1000000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reversibility": {
+          "description": "Reversibility.",
+          "enum": [
+            "REVERSIBLE",
+            "IRREVERSIBLE",
+            "UNKNOWN"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "max_records",
+        "max_recipients",
+        "max_bytes",
+        "reversibility",
+        "durable_side_effects"
+      ],
+      "type": "object"
+    },
+    "Money": {
+      "additionalProperties": false,
+      "description": "Integer minor units plus ISO 4217 currency; never fractional.",
+      "properties": {
+        "currency": {
+          "description": "ISO 4217 alphabetic code.",
+          "pattern": "^[A-Z]{3}$",
+          "type": "string",
+          "x-fuzegate-currency": "ISO 4217 code with defined minor units"
+        },
+        "minor_units": {
+          "description": "Amount in minor units (e.g. cents).",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "minor_units",
+        "currency"
+      ],
+      "type": "object"
+    },
+    "OperationArguments": {
+      "additionalProperties": false,
+      "description": "Exactly one member, named after the record's operation, holding its arguments.",
+      "properties": {
+        "customer.reply": {
+          "$ref": "#/$defs/CustomerReplyArguments"
+        },
+        "refund.create": {
+          "$ref": "#/$defs/RefundCreateArguments"
+        },
+        "support.read": {
+          "$ref": "#/$defs/SupportReadArguments"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "RefundCreateArguments": {
+      "additionalProperties": false,
+      "description": "Refund an order to its original payment instrument; no recipient argument exists.",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/Money"
+        },
+        "order_id": {
+          "description": "Order identifier.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "reason_code": {
+          "description": "Refund reason.",
+          "enum": [
+            "DAMAGED",
+            "NOT_DELIVERED",
+            "DUPLICATE_CHARGE",
+            "GOODWILL"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "order_id",
+        "amount",
+        "reason_code"
+      ],
+      "type": "object"
+    },
+    "ResolvedAction": {
+      "additionalProperties": false,
+      "description": "TRUSTED resolved action. Never accepted from callers.",
+      "properties": {
+        "action_id": {
+          "description": "Action id.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "adapter_id": {
+          "description": "Registered adapter.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "capabilities": {
+          "description": "Registry-derived.",
+          "items": {
+            "description": "Capability.",
+            "enum": [
+              "READ_CUSTOMER_DATA",
+              "SPEND_MONEY",
+              "DATA_EGRESS",
+              "READ_SECRET",
+              "WRITE_EXECUTABLE",
+              "MODIFY_SELF",
+              "SCHEDULE_EXECUTION",
+              "CHANGE_PRIVILEGE"
+            ],
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true,
+          "x-fuzegate-set": "order-insensitive; sorted when canonicalized"
+        },
+        "data_classes": {
+          "description": "Data classes touched.",
+          "items": {
+            "description": "Data class.",
+            "enum": [
+              "PUBLIC",
+              "INTERNAL",
+              "CUSTOMER_PII",
+              "SUPPORT_CONTENT",
+              "PAYMENT",
+              "SECRET",
+              "UNTRUSTED_CONTENT"
+            ],
+            "type": "string"
+          },
+          "maxItems": 7,
+          "minItems": 0,
+          "type": "array",
+          "uniqueItems": true,
+          "x-fuzegate-set": "order-insensitive; sorted when canonicalized"
+        },
+        "destination": {
+          "$ref": "#/$defs/ResolvedDestination"
+        },
+        "effect": {
+          "$ref": "#/$defs/EffectEstimate"
+        },
+        "idempotency_key": {
+          "description": "Caller idempotency key.",
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,126}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "identity": {
+          "$ref": "#/$defs/ActionIdentity"
+        },
+        "operation": {
+          "description": "Registered operation.",
+          "enum": [
+            "support.read",
+            "refund.create",
+            "customer.reply"
+          ],
+          "type": "string"
+        },
+        "operation_arguments": {
+          "$ref": "#/$defs/OperationArguments"
+        },
+        "request_digest": {
+          "description": "Proposal request digest.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "request_id": {
+          "description": "Caller correlation id.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "resolved_at": {
+          "description": "Resolution time.",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "fuzegate.resolved-action.v1",
+          "description": "Contract version.",
+          "type": "string"
+        },
+        "targets": {
+          "description": "Resolved immutable targets.",
+          "items": {
+            "$ref": "#/$defs/ResourceRef"
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true,
+          "x-fuzegate-set": "order-insensitive; sorted when canonicalized"
+        },
+        "task": {
+          "$ref": "#/$defs/TaskBindingRef"
+        }
+      },
+      "required": [
+        "schema_version",
+        "action_id",
+        "request_id",
+        "idempotency_key",
+        "request_digest",
+        "identity",
+        "task",
+        "operation",
+        "adapter_id",
+        "operation_arguments",
+        "targets",
+        "capabilities",
+        "data_classes",
+        "effect",
+        "resolved_at"
+      ],
+      "type": "object"
+    },
+    "ResolvedDestination": {
+      "additionalProperties": false,
+      "description": "Registered destination resolved from trusted records.",
+      "properties": {
+        "destination_class": {
+          "description": "Destination class.",
+          "enum": [
+            "CUSTOMER_CHANNEL",
+            "PAYMENT_PROVIDER",
+            "SUPPORT_SYSTEM",
+            "MODEL_PROVIDER"
+          ],
+          "type": "string"
+        },
+        "destination_id": {
+          "description": "Registered destination id.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        }
+      },
+      "required": [
+        "destination_id",
+        "destination_class"
+      ],
+      "type": "object"
+    },
+    "ResourceRef": {
+      "additionalProperties": false,
+      "description": "Immutable resource reference (kind + exact id).",
+      "properties": {
+        "kind": {
+          "description": "Resource kind.",
+          "enum": [
+            "CUSTOMER",
+            "ORDER",
+            "TICKET",
+            "PAYMENT"
+          ],
+          "type": "string"
+        },
+        "resource_id": {
+          "description": "Exact resource identifier.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        }
+      },
+      "required": [
+        "kind",
+        "resource_id"
+      ],
+      "type": "object"
+    },
+    "SupportReadArguments": {
+      "additionalProperties": false,
+      "description": "Exactly one of ticket_id or order_id; fields set.",
+      "properties": {
+        "fields": {
+          "description": "Fields to read.",
+          "items": {
+            "description": "Readable field.",
+            "enum": [
+              "ticket.summary",
+              "ticket.messages",
+              "order.status",
+              "order.items",
+              "order.refundable_remaining",
+              "customer.display_name"
+            ],
+            "type": "string"
+          },
+          "maxItems": 6,
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true,
+          "x-fuzegate-set": "order-insensitive; sorted when canonicalized"
+        },
+        "order_id": {
+          "description": "Order identifier.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "ticket_id": {
+          "description": "Ticket identifier.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        }
+      },
+      "required": [
+        "fields"
+      ],
+      "type": "object"
+    },
+    "TaskBindingRef": {
+      "additionalProperties": false,
+      "description": "Trusted binding to one immutable Task Contract version (id, version, digest).",
+      "properties": {
+        "contract_digest": {
+          "description": "Digest of the contract version contents.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "contract_version": {
+          "description": "Contract version.",
+          "maximum": 2147483647,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "task_id": {
+          "description": "Task identifier.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        }
+      },
+      "required": [
+        "task_id",
+        "contract_version",
+        "contract_digest"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "urn:fuzegate:schema:resolved-action:v1",
+  "$ref": "#/$defs/ResolvedAction",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "TRUSTED resolved action. Never accepted from callers.",
+  "title": "ResolvedAction",
+  "x-fuzegate-canonicalization": "Digests use RFC 8785 JSON Canonicalization Scheme bytes prefixed by a domain-separation tag; see docs/contracts.md.",
+  "x-fuzegate-parse-limits": {
+    "max_bytes": 262144,
+    "max_collection_size": 256,
+    "max_depth": 12,
+    "max_string_code_points": 16384
+  },
+  "x-fuzegate-parsing": "Strict UTF-8 without BOM; duplicate member names (after escape decoding) rejected; null never accepted (optional members are omitted); integers only, within +/-(2^53-1); no unpaired surrogates or noncharacters; no trailing content."
+}

@@ -1,0 +1,53 @@
+# Shared defaults for every trusted FuzeGate service, imported via spring.config.import.
+# Health semantics (distinct):
+#   /actuator/health/liveness   process is alive; no dependency checks
+#   /actuator/health/readiness  can serve its current (non-sensitive) role: DB reachable and the
+#                               required migration applied (never runs migrations itself)
+#   /actuator/health/execution  every security dependency READY; OUT_OF_SERVICE throughout Phase 1
+#   /actuator/health            aggregate; therefore also OUT_OF_SERVICE until execution-ready
+spring:
+  main:
+    banner-mode: "off"
+  jmx:
+    enabled: false
+  datasource:
+    hikari:
+      maximum-pool-size: 5
+      connection-timeout: 2000
+      validation-timeout: 1000
+      # Start without a database so liveness and readiness stay distinguishable.
+      initialization-fail-timeout: -1
+
+server:
+  shutdown: graceful
+  error:
+    include-stacktrace: never
+    include-message: never
+    include-binding-errors: never
+    whitelabel:
+      enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+      show-components: always
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db,schemaMigration
+        execution:
+          include: executionReadiness
+
+# Structured JSON logs (Elastic Common Schema). Never log configuration values or secrets.
+logging:
+  structured:
+    format:
+      console: ecs

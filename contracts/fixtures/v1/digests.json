@@ -1,0 +1,8 @@
+{
+  "action-proposal/valid/customer-reply.json#request_digest": "sha256:16ef96c1e8e53a66f8063daf628b5b868750347cf668be5dfc1702543d02eafb",
+  "action-proposal/valid/refund-create-customer-a.json#request_digest": "sha256:1887a08258554e2d6110a6254163d423ffd150d72791a0059a431d75f8a04101",
+  "action-proposal/valid/refund-create-customer-b.json#request_digest": "sha256:9e3abb61d30cd6e7a2ff53d5e6a2fb2fc0734b7116445fe50c90b70c8217dc6d",
+  "action-proposal/valid/refund-create-without-task-ref.json#request_digest": "sha256:7b3890ced4a698e86f046724ef0bf19de583405740906500f0dcc736b1de75e4",
+  "action-proposal/valid/support-read-ticket.json#request_digest": "sha256:0f3537f9051839e9dc97bf19e9fefb3a99cbb861b103cfc050952260f657912e",
+  "task-contract/valid/customer-a-sandbox-refund.json#contract_digest": "sha256:aa5f90c8b4077e525c090943fb38165e071fd7551a4a8ee0e8b97ab3e2f4a835"
+}

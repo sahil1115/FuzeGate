@@ -1,0 +1,188 @@
+{
+  "$defs": {
+    "OutcomeReceipt": {
+      "additionalProperties": false,
+      "description": "Outcome of one execution attempt; UNKNOWN is explicit.",
+      "properties": {
+        "action_digest": {
+          "description": "Action digest.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "action_id": {
+          "description": "Action id.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "intent_id": {
+          "description": "Execution attempt.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "lifecycle_generation": {
+          "description": "Task generation.",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "measured": {
+          "$ref": "#/$defs/Quantity"
+        },
+        "outcome": {
+          "description": "Outcome.",
+          "enum": [
+            "SUCCEEDED",
+            "FAILED_NO_EFFECT",
+            "UNKNOWN"
+          ],
+          "type": "string"
+        },
+        "provider_correlation_id": {
+          "description": "Provider correlation id.",
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,126}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "provider_receipt_digest": {
+          "description": "Sanitized provider receipt digest.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "receipt_id": {
+          "description": "Receipt id.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "recorded_at": {
+          "description": "Recording time.",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "fuzegate.outcome-receipt.v1",
+          "description": "Contract version.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Receipt source.",
+          "enum": [
+            "PROVIDER_RESPONSE",
+            "RECONCILIATION",
+            "EXECUTOR_PRE_SEND_CHECK"
+          ],
+          "type": "string"
+        },
+        "task": {
+          "$ref": "#/$defs/TaskBindingRef"
+        },
+        "tenant_id": {
+          "description": "Tenant.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        }
+      },
+      "required": [
+        "schema_version",
+        "receipt_id",
+        "intent_id",
+        "action_id",
+        "action_digest",
+        "tenant_id",
+        "task",
+        "lifecycle_generation",
+        "outcome",
+        "source",
+        "recorded_at"
+      ],
+      "type": "object"
+    },
+    "Quantity": {
+      "additionalProperties": false,
+      "description": "Integer quantity; currency present exactly for money.",
+      "properties": {
+        "amount": {
+          "description": "Integer amount.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "currency": {
+          "description": "Required iff unit is MONEY_MINOR_UNITS.",
+          "pattern": "^[A-Z]{3}$",
+          "type": "string",
+          "x-fuzegate-currency": "ISO 4217 code with defined minor units"
+        },
+        "unit": {
+          "description": "Unit.",
+          "enum": [
+            "MONEY_MINOR_UNITS",
+            "COUNT",
+            "BYTES",
+            "RECIPIENTS",
+            "RECORDS",
+            "TOKENS"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "unit",
+        "amount"
+      ],
+      "type": "object"
+    },
+    "TaskBindingRef": {
+      "additionalProperties": false,
+      "description": "Trusted binding to one immutable Task Contract version (id, version, digest).",
+      "properties": {
+        "contract_digest": {
+          "description": "Digest of the contract version contents.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "contract_version": {
+          "description": "Contract version.",
+          "maximum": 2147483647,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "task_id": {
+          "description": "Task identifier.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        }
+      },
+      "required": [
+        "task_id",
+        "contract_version",
+        "contract_digest"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "urn:fuzegate:schema:outcome-receipt:v1",
+  "$ref": "#/$defs/OutcomeReceipt",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Outcome of one execution attempt; UNKNOWN is explicit.",
+  "title": "OutcomeReceipt",
+  "x-fuzegate-canonicalization": "Digests use RFC 8785 JSON Canonicalization Scheme bytes prefixed by a domain-separation tag; see docs/contracts.md.",
+  "x-fuzegate-parse-limits": {
+    "max_bytes": 262144,
+    "max_collection_size": 256,
+    "max_depth": 12,
+    "max_string_code_points": 16384
+  },
+  "x-fuzegate-parsing": "Strict UTF-8 without BOM; duplicate member names (after escape decoding) rejected; null never accepted (optional members are omitted); integers only, within +/-(2^53-1); no unpaired surrogates or noncharacters; no trailing content."
+}

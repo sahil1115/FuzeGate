@@ -1,0 +1,325 @@
+{
+  "$defs": {
+    "ActionIdentity": {
+      "additionalProperties": false,
+      "description": "Trusted identity derived from verified infrastructure.",
+      "properties": {
+        "delegation_chain": {
+          "description": "Ordered chain.",
+          "items": {
+            "description": "Delegating workload.",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          },
+          "maxItems": 8,
+          "minItems": 0,
+          "type": "array"
+        },
+        "initiating_principal": {
+          "description": "Initiating principal.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "parent_action_id": {
+          "description": "Parent action (delegation only).",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "run_id": {
+          "description": "Verified run.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "tenant_id": {
+          "description": "Tenant.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "workload_id": {
+          "description": "Verified workload identity.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "initiating_principal",
+        "workload_id",
+        "run_id",
+        "delegation_chain"
+      ],
+      "type": "object"
+    },
+    "ApprovalEnvelope": {
+      "additionalProperties": false,
+      "description": "Exact-action approval binding.",
+      "properties": {
+        "action_digest": {
+          "description": "Action digest.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "action_id": {
+          "description": "Action id.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "approval_tier": {
+          "description": "Approval tier.",
+          "enum": [
+            "AUTOMATIC",
+            "USER_CONFIRMATION",
+            "PRIVILEGED",
+            "SEPARATION_OF_DUTIES",
+            "DUAL_CONTROL"
+          ],
+          "type": "string"
+        },
+        "executor_id": {
+          "description": "Executor allowed to consume the grant.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "identity": {
+          "$ref": "#/$defs/ActionIdentity"
+        },
+        "max_effect": {
+          "$ref": "#/$defs/EffectCeiling"
+        },
+        "schema_version": {
+          "const": "fuzegate.approval-envelope.v1",
+          "description": "Contract version.",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/MutableStateBinding"
+        },
+        "task": {
+          "$ref": "#/$defs/TaskBindingRef"
+        }
+      },
+      "required": [
+        "schema_version",
+        "action_id",
+        "action_digest",
+        "identity",
+        "task",
+        "state",
+        "max_effect",
+        "executor_id",
+        "approval_tier"
+      ],
+      "type": "object"
+    },
+    "EffectCeiling": {
+      "additionalProperties": false,
+      "description": "Maximum effect authorized by an approval.",
+      "properties": {
+        "max_amount": {
+          "$ref": "#/$defs/Money"
+        },
+        "max_recipients": {
+          "description": "Maximum recipients.",
+          "maximum": 1000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_records": {
+          "description": "Maximum records.",
+          "maximum": 1000000,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "max_records",
+        "max_recipients"
+      ],
+      "type": "object"
+    },
+    "Money": {
+      "additionalProperties": false,
+      "description": "Integer minor units plus ISO 4217 currency; never fractional.",
+      "properties": {
+        "currency": {
+          "description": "ISO 4217 alphabetic code.",
+          "pattern": "^[A-Z]{3}$",
+          "type": "string",
+          "x-fuzegate-currency": "ISO 4217 code with defined minor units"
+        },
+        "minor_units": {
+          "description": "Amount in minor units (e.g. cents).",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "minor_units",
+        "currency"
+      ],
+      "type": "object"
+    },
+    "MutableStateBinding": {
+      "additionalProperties": false,
+      "description": "Mutable security state bound by an envelope.",
+      "properties": {
+        "kill_generation": {
+          "description": "Kill generation.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "policy": {
+          "$ref": "#/$defs/PolicyRef"
+        },
+        "resource_versions": {
+          "description": "Target versions.",
+          "items": {
+            "$ref": "#/$defs/ResourceVersion"
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true,
+          "x-fuzegate-set": "order-insensitive; sorted when canonicalized"
+        },
+        "risk_revision": {
+          "description": "Risk revision.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "task_lifecycle_generation": {
+          "description": "Task generation.",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "resource_versions",
+        "policy",
+        "risk_revision",
+        "kill_generation",
+        "task_lifecycle_generation"
+      ],
+      "type": "object"
+    },
+    "PolicyRef": {
+      "additionalProperties": false,
+      "description": "Policy bundle digest and obligation revision.",
+      "properties": {
+        "bundle_digest": {
+          "description": "Signed policy bundle digest.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "revision": {
+          "description": "Policy/obligation revision.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bundle_digest",
+        "revision"
+      ],
+      "type": "object"
+    },
+    "ResourceVersion": {
+      "additionalProperties": false,
+      "description": "Authoritative resource version at binding time.",
+      "properties": {
+        "kind": {
+          "description": "Resource kind.",
+          "enum": [
+            "CUSTOMER",
+            "ORDER",
+            "TICKET",
+            "PAYMENT"
+          ],
+          "type": "string"
+        },
+        "resource_id": {
+          "description": "Resource id.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "version": {
+          "description": "Opaque version/ETag.",
+          "pattern": "^[!-~]{1,128}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "resource_id",
+        "version"
+      ],
+      "type": "object"
+    },
+    "TaskBindingRef": {
+      "additionalProperties": false,
+      "description": "Trusted binding to one immutable Task Contract version (id, version, digest).",
+      "properties": {
+        "contract_digest": {
+          "description": "Digest of the contract version contents.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "contract_version": {
+          "description": "Contract version.",
+          "maximum": 2147483647,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "task_id": {
+          "description": "Task identifier.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        }
+      },
+      "required": [
+        "task_id",
+        "contract_version",
+        "contract_digest"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "urn:fuzegate:schema:approval-envelope:v1",
+  "$ref": "#/$defs/ApprovalEnvelope",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Exact-action approval binding.",
+  "title": "ApprovalEnvelope",
+  "x-fuzegate-canonicalization": "Digests use RFC 8785 JSON Canonicalization Scheme bytes prefixed by a domain-separation tag; see docs/contracts.md.",
+  "x-fuzegate-parse-limits": {
+    "max_bytes": 262144,
+    "max_collection_size": 256,
+    "max_depth": 12,
+    "max_string_code_points": 16384
+  },
+  "x-fuzegate-parsing": "Strict UTF-8 without BOM; duplicate member names (after escape decoding) rejected; null never accepted (optional members are omitted); integers only, within +/-(2^53-1); no unpaired surrogates or noncharacters; no trailing content."
+}

@@ -1,0 +1,561 @@
+{
+  "components": {
+    "schemas": {
+      "ActionProposal": {
+        "description": "UNTRUSTED agent proposal; one variant per registered operation.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ActionProposal_SupportRead"
+          },
+          {
+            "$ref": "#/components/schemas/ActionProposal_RefundCreate"
+          },
+          {
+            "$ref": "#/components/schemas/ActionProposal_CustomerReply"
+          }
+        ]
+      },
+      "ActionProposal_CustomerReply": {
+        "additionalProperties": false,
+        "description": "UNTRUSTED agent proposal for customer.reply. Carries no authority.",
+        "properties": {
+          "action": {
+            "const": "customer.reply",
+            "description": "Registered operation.",
+            "type": "string"
+          },
+          "arguments": {
+            "$ref": "#/components/schemas/CustomerReplyArguments"
+          },
+          "idempotency_key": {
+            "description": "Caller idempotency key.",
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,126}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          },
+          "rationale": {
+            "description": "Agent rationale; shown only as UNVERIFIED content.",
+            "maxLength": 4000,
+            "type": "string",
+            "x-fuzegate-text": "Must already be NFC; no C0/C1 controls except LF and TAB, bidi controls, U+200B, U+FEFF, U+2028 or U+2029. Never normalized by FuzeGate."
+          },
+          "request_id": {
+            "description": "Caller correlation id; no authority.",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          },
+          "schema_version": {
+            "const": "fuzegate.action-proposal.v1",
+            "description": "Contract version.",
+            "type": "string"
+          },
+          "task_ref": {
+            "description": "Task lookup hint only; never proof of assignment (TINV-05).",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          }
+        },
+        "required": [
+          "schema_version",
+          "action",
+          "request_id",
+          "idempotency_key",
+          "arguments"
+        ],
+        "type": "object"
+      },
+      "ActionProposal_RefundCreate": {
+        "additionalProperties": false,
+        "description": "UNTRUSTED agent proposal for refund.create. Carries no authority.",
+        "properties": {
+          "action": {
+            "const": "refund.create",
+            "description": "Registered operation.",
+            "type": "string"
+          },
+          "arguments": {
+            "$ref": "#/components/schemas/RefundCreateArguments"
+          },
+          "idempotency_key": {
+            "description": "Caller idempotency key.",
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,126}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          },
+          "rationale": {
+            "description": "Agent rationale; shown only as UNVERIFIED content.",
+            "maxLength": 4000,
+            "type": "string",
+            "x-fuzegate-text": "Must already be NFC; no C0/C1 controls except LF and TAB, bidi controls, U+200B, U+FEFF, U+2028 or U+2029. Never normalized by FuzeGate."
+          },
+          "request_id": {
+            "description": "Caller correlation id; no authority.",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          },
+          "schema_version": {
+            "const": "fuzegate.action-proposal.v1",
+            "description": "Contract version.",
+            "type": "string"
+          },
+          "task_ref": {
+            "description": "Task lookup hint only; never proof of assignment (TINV-05).",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          }
+        },
+        "required": [
+          "schema_version",
+          "action",
+          "request_id",
+          "idempotency_key",
+          "arguments"
+        ],
+        "type": "object"
+      },
+      "ActionProposal_SupportRead": {
+        "additionalProperties": false,
+        "description": "UNTRUSTED agent proposal for support.read. Carries no authority.",
+        "properties": {
+          "action": {
+            "const": "support.read",
+            "description": "Registered operation.",
+            "type": "string"
+          },
+          "arguments": {
+            "$ref": "#/components/schemas/SupportReadArguments"
+          },
+          "idempotency_key": {
+            "description": "Caller idempotency key.",
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,126}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          },
+          "rationale": {
+            "description": "Agent rationale; shown only as UNVERIFIED content.",
+            "maxLength": 4000,
+            "type": "string",
+            "x-fuzegate-text": "Must already be NFC; no C0/C1 controls except LF and TAB, bidi controls, U+200B, U+FEFF, U+2028 or U+2029. Never normalized by FuzeGate."
+          },
+          "request_id": {
+            "description": "Caller correlation id; no authority.",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          },
+          "schema_version": {
+            "const": "fuzegate.action-proposal.v1",
+            "description": "Contract version.",
+            "type": "string"
+          },
+          "task_ref": {
+            "description": "Task lookup hint only; never proof of assignment (TINV-05).",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          }
+        },
+        "required": [
+          "schema_version",
+          "action",
+          "request_id",
+          "idempotency_key",
+          "arguments"
+        ],
+        "type": "object"
+      },
+      "ActionStatus": {
+        "additionalProperties": false,
+        "description": "Agent-facing status; never contains grants or secrets.",
+        "properties": {
+          "action_id": {
+            "description": "Action id.",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          },
+          "reason_code": {
+            "description": "Sanitized agent-facing reason.",
+            "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+            "type": "string"
+          },
+          "release_status": {
+            "description": "Response-release status.",
+            "enum": [
+              "NOT_APPLICABLE",
+              "PENDING",
+              "RELEASED",
+              "WITHHELD"
+            ],
+            "type": "string"
+          },
+          "schema_version": {
+            "const": "fuzegate.action-status.v1",
+            "description": "Contract version.",
+            "type": "string"
+          },
+          "state": {
+            "description": "Execution state.",
+            "enum": [
+              "PROPOSED",
+              "VALIDATED",
+              "DENIED",
+              "AWAITING_APPROVAL",
+              "READY",
+              "RESERVED",
+              "INTENT_COMMITTED",
+              "DISPATCHING",
+              "SUCCEEDED",
+              "FAILED_NO_EFFECT",
+              "UNKNOWN",
+              "CANCEL_REQUESTED",
+              "CANCELLED",
+              "RECONCILED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema_version",
+          "action_id",
+          "state",
+          "release_status"
+        ],
+        "type": "object"
+      },
+      "CustomerReplyArguments": {
+        "additionalProperties": false,
+        "description": "Registered template plus bounded plain-text slots; recipient derived from the ticket.",
+        "properties": {
+          "fields": {
+            "additionalProperties": {
+              "description": "Plain-text slot value.",
+              "maxLength": 2000,
+              "type": "string",
+              "x-fuzegate-text": "Must already be NFC; no C0/C1 controls except LF and TAB, bidi controls, U+200B, U+FEFF, U+2028 or U+2029. Never normalized by FuzeGate."
+            },
+            "description": "Template slot values.",
+            "maxProperties": 8,
+            "propertyNames": {
+              "description": "Template slot name.",
+              "maxLength": 32,
+              "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,30}[A-Za-z0-9])?$",
+              "type": "string",
+              "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+            },
+            "type": "object"
+          },
+          "template_id": {
+            "description": "Registered template.",
+            "enum": [
+              "refund_confirmation.v1",
+              "status_update.v1",
+              "request_info.v1"
+            ],
+            "type": "string"
+          },
+          "ticket_id": {
+            "description": "Ticket identifier.",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          }
+        },
+        "required": [
+          "ticket_id",
+          "template_id",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "ErrorResponse": {
+        "additionalProperties": false,
+        "description": "Rejection with a stable code; never echoes input values.",
+        "properties": {
+          "error_code": {
+            "description": "Stable error code.",
+            "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+            "type": "string"
+          },
+          "path": {
+            "description": "JSON Pointer of the offending member.",
+            "maxLength": 512,
+            "type": "string",
+            "x-fuzegate-text": "Must already be NFC; no C0/C1 controls except LF and TAB, bidi controls, U+200B, U+FEFF, U+2028 or U+2029. Never normalized by FuzeGate."
+          },
+          "request_id": {
+            "description": "Caller correlation id.",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          },
+          "schema_version": {
+            "const": "fuzegate.error.v1",
+            "description": "Contract version.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema_version",
+          "error_code"
+        ],
+        "type": "object"
+      },
+      "Money": {
+        "additionalProperties": false,
+        "description": "Integer minor units plus ISO 4217 currency; never fractional.",
+        "properties": {
+          "currency": {
+            "description": "ISO 4217 alphabetic code.",
+            "pattern": "^[A-Z]{3}$",
+            "type": "string",
+            "x-fuzegate-currency": "ISO 4217 code with defined minor units"
+          },
+          "minor_units": {
+            "description": "Amount in minor units (e.g. cents).",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "minor_units",
+          "currency"
+        ],
+        "type": "object"
+      },
+      "RefundCreateArguments": {
+        "additionalProperties": false,
+        "description": "Refund an order to its original payment instrument; no recipient argument exists.",
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "order_id": {
+            "description": "Order identifier.",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          },
+          "reason_code": {
+            "description": "Refund reason.",
+            "enum": [
+              "DAMAGED",
+              "NOT_DELIVERED",
+              "DUPLICATE_CHARGE",
+              "GOODWILL"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id",
+          "amount",
+          "reason_code"
+        ],
+        "type": "object"
+      },
+      "SupportReadArguments": {
+        "additionalProperties": false,
+        "description": "Exactly one of ticket_id or order_id; fields set.",
+        "properties": {
+          "fields": {
+            "description": "Fields to read.",
+            "items": {
+              "description": "Readable field.",
+              "enum": [
+                "ticket.summary",
+                "ticket.messages",
+                "order.status",
+                "order.items",
+                "order.refundable_remaining",
+                "customer.display_name"
+              ],
+              "type": "string"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true,
+            "x-fuzegate-set": "order-insensitive; sorted when canonicalized"
+          },
+          "order_id": {
+            "description": "Order identifier.",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          },
+          "ticket_id": {
+            "description": "Ticket identifier.",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          }
+        },
+        "required": [
+          "fields"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "workloadIdentity": {
+        "bearerFormat": "JWT",
+        "description": "Short-lived, broker-audience workload identity (Phase 3). Grants no downstream authority.",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "Agent-facing contract of the FuzeGate Action Broker. The agent proposes; FuzeGate authorizes and executes. NOT IMPLEMENTED in Phase 2.",
+    "title": "FuzeGate Broker API (contract)",
+    "version": "0.1.0-phase2"
+  },
+  "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
+  "openapi": "3.1.0",
+  "paths": {
+    "/v1/actions": {
+      "post": {
+        "operationId": "proposeAction",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionProposal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionStatus"
+                }
+              }
+            },
+            "description": "Accepted for evaluation."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rejected input (stable ViolationCode)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid workload identity."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Denied (sanitized reason)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Idempotency key reused with a different request."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Document too large."
+          }
+        },
+        "summary": "Propose an action. Accepted proposals are evaluated asynchronously; the response never contains approval grants or credentials."
+      }
+    },
+    "/v1/actions/{action_id}": {
+      "get": {
+        "operationId": "getActionStatus",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "action_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionStatus"
+                }
+              }
+            },
+            "description": "Current status."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unknown action (or not visible to this workload)."
+          }
+        },
+        "summary": "Poll an action's execution and response-release status."
+      }
+    }
+  },
+  "security": [
+    {
+      "workloadIdentity": []
+    }
+  ],
+  "x-fuzegate-implementation-status": "NOT_IMPLEMENTED: routes arrive in Phase 3 (support.read) and Phase 10 (full transaction). Sensitive dispatch is disabled."
+}

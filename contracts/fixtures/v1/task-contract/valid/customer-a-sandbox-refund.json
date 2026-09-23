@@ -1,0 +1,103 @@
+{
+  "schema_version": "fuzegate.task-contract.v1",
+  "task_id": "task-refund-cust-a-0001",
+  "contract_version": 1,
+  "tenant_id": "tenant-acme",
+  "initiating_principal": "user-support-lead-01",
+  "workloads": [
+    {
+      "workload_id": "wl-support-agent",
+      "run_id": "run-0001"
+    }
+  ],
+  "lineage": {
+    "root_task_id": "task-refund-cust-a-0001"
+  },
+  "environment": "SANDBOX",
+  "objective": "Refund customer A for the damaged item on order A-1 and read the related ticket.",
+  "allowed_operations": [
+    "refund.create",
+    "support.read"
+  ],
+  "prohibited_operations": [
+    "model.generate"
+  ],
+  "resources": [
+    {
+      "kind": "CUSTOMER",
+      "mode": "EXACT",
+      "resource_id": "cust-A"
+    },
+    {
+      "kind": "ORDER",
+      "mode": "EXACT",
+      "resource_id": "order-A-1"
+    },
+    {
+      "kind": "TICKET",
+      "mode": "EXACT",
+      "resource_id": "ticket-A-7"
+    }
+  ],
+  "destinations": {
+    "allowed_destination_classes": [
+      "PAYMENT_PROVIDER",
+      "SUPPORT_SYSTEM"
+    ],
+    "data_class_rules": [
+      {
+        "data_class": "CUSTOMER_PII",
+        "allowed_destination_classes": [
+          "SUPPORT_SYSTEM"
+        ]
+      }
+    ]
+  },
+  "ceilings": {
+    "max_total_spend": {
+      "minor_units": 5000,
+      "currency": "USD"
+    },
+    "max_single_spend": {
+      "minor_units": 5000,
+      "currency": "USD"
+    },
+    "max_effects": 3,
+    "max_records": 10,
+    "max_recipients": 0,
+    "max_irreversible_effects": 1,
+    "max_retries_per_action": 2,
+    "max_duration_seconds": 86400
+  },
+  "approval_obligations": [
+    {
+      "operation": "refund.create",
+      "obligation": "EXACT_ACTION_APPROVAL",
+      "approval_tier": "PRIVILEGED"
+    }
+  ],
+  "validity": {
+    "not_before": "2026-09-23T00:00:00.000Z",
+    "expires_at": "2026-09-30T00:00:00.000Z"
+  },
+  "completion_conditions": [
+    {
+      "type": "REFUND_RECORDED_FOR_ORDER",
+      "resource": {
+        "kind": "ORDER",
+        "resource_id": "order-A-1"
+      }
+    }
+  ],
+  "provenance": {
+    "template_id": "tmpl-support-refund",
+    "template_version": 3,
+    "template_digest": "sha256:abababababababababababababababababababababababababababababababab",
+    "created_by": {
+      "actor_type": "TRUSTED_WORKFLOW",
+      "principal_id": "wf-ticket-triage"
+    },
+    "creation_channel": "TRUSTED_WORKFLOW",
+    "created_at": "2026-09-23T00:00:00.000Z"
+  }
+}

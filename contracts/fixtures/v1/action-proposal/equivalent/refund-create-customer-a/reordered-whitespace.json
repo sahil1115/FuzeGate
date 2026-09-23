@@ -1,0 +1,6 @@
+{
+  "arguments" : { "reason_code":"DAMAGED", "amount": {"currency":"USD", "minor_units": 2500 }, "order_id":"order-A-1" },
+  "task_ref":"task-refund-cust-a-0001", "idempotency_key":"idem-refund-0001",
+  "request_id":"req-refund-0001", "action":"refund.create",
+  "schema_version":"fuzegate.action-proposal.v1"
+}

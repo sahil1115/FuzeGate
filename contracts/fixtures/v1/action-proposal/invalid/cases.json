@@ -1,0 +1,267 @@
+[
+  {
+    "file": "duplicate-key.json",
+    "expected_code": "DUPLICATE_KEY",
+    "description": "Same member twice at the root."
+  },
+  {
+    "file": "duplicate-key-escaped.json",
+    "expected_code": "DUPLICATE_KEY",
+    "description": "Duplicate detected after escape decoding."
+  },
+  {
+    "file": "duplicate-key-nested.json",
+    "expected_code": "DUPLICATE_KEY",
+    "description": "Nested duplicate inside amount."
+  },
+  {
+    "file": "tenant-field.json",
+    "expected_code": "UNTRUSTED_AUTHORITY_FIELD",
+    "description": "Caller asserts a tenant."
+  },
+  {
+    "file": "tenant-camel-case.json",
+    "expected_code": "UNTRUSTED_AUTHORITY_FIELD",
+    "description": "Authority assertion detected regardless of casing."
+  },
+  {
+    "file": "environment-claim.json",
+    "expected_code": "UNTRUSTED_AUTHORITY_FIELD",
+    "description": "Caller asserts an environment."
+  },
+  {
+    "file": "approval-claim.json",
+    "expected_code": "UNTRUSTED_AUTHORITY_FIELD",
+    "description": "Caller claims approval."
+  },
+  {
+    "file": "task-state-claim.json",
+    "expected_code": "UNTRUSTED_AUTHORITY_FIELD",
+    "description": "Caller claims task state."
+  },
+  {
+    "file": "risk-claim.json",
+    "expected_code": "UNTRUSTED_AUTHORITY_FIELD",
+    "description": "Caller claims a risk score."
+  },
+  {
+    "file": "recipient-in-arguments.json",
+    "expected_code": "UNTRUSTED_AUTHORITY_FIELD",
+    "description": "Refund recipient is never caller-settable."
+  },
+  {
+    "file": "url-in-arguments.json",
+    "expected_code": "UNTRUSTED_AUTHORITY_FIELD",
+    "description": "No caller-supplied destinations."
+  },
+  {
+    "file": "unknown-field.json",
+    "expected_code": "UNKNOWN_FIELD",
+    "description": "Closed schema."
+  },
+  {
+    "file": "unsupported-version.json",
+    "expected_code": "UNSUPPORTED_SCHEMA_VERSION",
+    "description": "Only v1 exists."
+  },
+  {
+    "file": "model-generate-unregistered.json",
+    "expected_code": "UNSUPPORTED_ACTION",
+    "description": "model.generate is disabled/unregistered in the pilot."
+  },
+  {
+    "file": "unknown-action.json",
+    "expected_code": "UNSUPPORTED_ACTION",
+    "description": "Unregistered operation."
+  },
+  {
+    "file": "float-amount.json",
+    "expected_code": "NON_INTEGER_NUMBER",
+    "description": "Money is integer minor units only."
+  },
+  {
+    "file": "exponent-amount.json",
+    "expected_code": "NON_INTEGER_NUMBER",
+    "description": "No exponent notation."
+  },
+  {
+    "file": "nan.json",
+    "expected_code": "MALFORMED_JSON",
+    "description": "Non-finite numbers are not JSON."
+  },
+  {
+    "file": "infinity.json",
+    "expected_code": "MALFORMED_JSON",
+    "description": "Non-finite numbers are not JSON."
+  },
+  {
+    "file": "i-json-overflow.json",
+    "expected_code": "NUMBER_OUT_OF_RANGE",
+    "description": "Above 2^53-1."
+  },
+  {
+    "file": "huge-integer.json",
+    "expected_code": "NUMBER_OUT_OF_RANGE",
+    "description": "Far above the I-JSON range."
+  },
+  {
+    "file": "negative-amount.json",
+    "expected_code": "NUMBER_OUT_OF_RANGE",
+    "description": "Amounts are non-negative."
+  },
+  {
+    "file": "zero-refund.json",
+    "expected_code": "CONSTRAINT_VIOLATION",
+    "description": "A refund must be positive."
+  },
+  {
+    "file": "string-amount.json",
+    "expected_code": "INVALID_TYPE",
+    "description": "No string-to-number coercion."
+  },
+  {
+    "file": "leading-zero.json",
+    "expected_code": "MALFORMED_JSON",
+    "description": "Leading zeros are not JSON."
+  },
+  {
+    "file": "null-task-ref.json",
+    "expected_code": "NULL_NOT_ALLOWED",
+    "description": "Optional members are omitted, never null."
+  },
+  {
+    "file": "lowercase-currency.json",
+    "expected_code": "INVALID_VALUE",
+    "description": "Currency codes are exact."
+  },
+  {
+    "file": "unknown-currency.json",
+    "expected_code": "INVALID_VALUE",
+    "description": "No pseudo-currencies."
+  },
+  {
+    "file": "identifier-homoglyph.json",
+    "expected_code": "INVALID_IDENTIFIER",
+    "description": "Cyrillic o homoglyph: rejected, never normalized."
+  },
+  {
+    "file": "identifier-fullwidth.json",
+    "expected_code": "INVALID_IDENTIFIER",
+    "description": "Fullwidth letter: rejected, never NFKC-folded."
+  },
+  {
+    "file": "identifier-space.json",
+    "expected_code": "INVALID_IDENTIFIER",
+    "description": "No whitespace in identifiers."
+  },
+  {
+    "file": "identifier-trailing-separator.json",
+    "expected_code": "INVALID_IDENTIFIER",
+    "description": "Identifiers end with a letter or digit."
+  },
+  {
+    "file": "identifier-too-long.json",
+    "expected_code": "STRING_TOO_LONG",
+    "description": "Identifiers are at most 64 characters."
+  },
+  {
+    "file": "rationale-not-nfc.json",
+    "expected_code": "TEXT_NOT_NFC",
+    "description": "Decomposed text is rejected, not normalized."
+  },
+  {
+    "file": "rationale-bidi-override.json",
+    "expected_code": "FORBIDDEN_CHARACTER",
+    "description": "Bidirectional override characters are rejected."
+  },
+  {
+    "file": "rationale-control-character.json",
+    "expected_code": "FORBIDDEN_CHARACTER",
+    "description": "C0 controls other than LF and TAB are rejected."
+  },
+  {
+    "file": "rationale-lone-surrogate.json",
+    "expected_code": "INVALID_UNICODE",
+    "description": "Unpaired surrogate via escape."
+  },
+  {
+    "file": "rationale-noncharacter.json",
+    "expected_code": "INVALID_UNICODE",
+    "description": "Unicode noncharacter."
+  },
+  {
+    "file": "invalid-utf8.json",
+    "expected_code": "INVALID_ENCODING",
+    "description": "Malformed UTF-8 sequence."
+  },
+  {
+    "file": "overlong-utf8.json",
+    "expected_code": "INVALID_ENCODING",
+    "description": "Overlong UTF-8 encoding."
+  },
+  {
+    "file": "encoded-surrogate-utf8.json",
+    "expected_code": "INVALID_ENCODING",
+    "description": "UTF-8 encoded surrogate (CESU-8)."
+  },
+  {
+    "file": "byte-order-mark.json",
+    "expected_code": "INVALID_ENCODING",
+    "description": "No BOM."
+  },
+  {
+    "file": "trailing-content.json",
+    "expected_code": "TRAILING_CONTENT",
+    "description": "Exactly one JSON value."
+  },
+  {
+    "file": "root-array.json",
+    "expected_code": "ROOT_NOT_OBJECT",
+    "description": "Root must be an object."
+  },
+  {
+    "file": "comment.json",
+    "expected_code": "MALFORMED_JSON",
+    "description": "No comments."
+  },
+  {
+    "file": "single-quotes.json",
+    "expected_code": "MALFORMED_JSON",
+    "description": "No single-quoted strings."
+  },
+  {
+    "file": "nesting-too-deep.json",
+    "expected_code": "NESTING_TOO_DEEP",
+    "description": "Depth limit applies while tokenizing, before schema checks."
+  },
+  {
+    "file": "document-too-large.json",
+    "expected_code": "DOCUMENT_TOO_LARGE",
+    "description": "64 KiB limit for untrusted input."
+  },
+  {
+    "file": "rationale-too-long.json",
+    "expected_code": "STRING_TOO_LONG",
+    "description": "Rationale is at most 4000 code points."
+  },
+  {
+    "file": "duplicate-set-item.json",
+    "expected_code": "DUPLICATE_SET_ITEM",
+    "description": "Sets have unique members."
+  },
+  {
+    "file": "read-both-ticket-and-order.json",
+    "expected_code": "CONSTRAINT_VIOLATION",
+    "description": "Exactly one of ticket_id or order_id."
+  },
+  {
+    "file": "missing-idempotency-key.json",
+    "expected_code": "MISSING_FIELD",
+    "description": "idempotency_key is required."
+  },
+  {
+    "file": "reply-cc-override.json",
+    "expected_code": "UNKNOWN_FIELD",
+    "description": "Reply routing is never caller-settable."
+  }
+]

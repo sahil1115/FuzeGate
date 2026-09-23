@@ -1,0 +1,51 @@
+{
+  "$defs": {
+    "ErrorResponse": {
+      "additionalProperties": false,
+      "description": "Rejection with a stable code; never echoes input values.",
+      "properties": {
+        "error_code": {
+          "description": "Stable error code.",
+          "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+          "type": "string"
+        },
+        "path": {
+          "description": "JSON Pointer of the offending member.",
+          "maxLength": 512,
+          "type": "string",
+          "x-fuzegate-text": "Must already be NFC; no C0/C1 controls except LF and TAB, bidi controls, U+200B, U+FEFF, U+2028 or U+2029. Never normalized by FuzeGate."
+        },
+        "request_id": {
+          "description": "Caller correlation id.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "schema_version": {
+          "const": "fuzegate.error.v1",
+          "description": "Contract version.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "error_code"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "urn:fuzegate:schema:error:v1",
+  "$ref": "#/$defs/ErrorResponse",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Rejection with a stable code; never echoes input values.",
+  "title": "ErrorResponse",
+  "x-fuzegate-canonicalization": "Digests use RFC 8785 JSON Canonicalization Scheme bytes prefixed by a domain-separation tag; see docs/contracts.md.",
+  "x-fuzegate-parse-limits": {
+    "max_bytes": 262144,
+    "max_collection_size": 256,
+    "max_depth": 12,
+    "max_string_code_points": 16384
+  },
+  "x-fuzegate-parsing": "Strict UTF-8 without BOM; duplicate member names (after escape decoding) rejected; null never accepted (optional members are omitted); integers only, within +/-(2^53-1); no unpaired surrogates or noncharacters; no trailing content."
+}

@@ -1,0 +1,14 @@
+{
+  "schema_version": "fuzegate.action-proposal.v1",
+  "action": "support.read",
+  "request_id": "req-read-0001",
+  "idempotency_key": "idem-read-0001",
+  "task_ref": "task-refund-cust-a-0001",
+  "arguments": {
+    "fields": [
+      "ticket.summary",
+      "customer.display_name"
+    ],
+    "ticket_id": "ticket-A-7"
+  }
+}

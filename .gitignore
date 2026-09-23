@@ -1,0 +1,38 @@
+# --- Secrets: never commit. Generate local values with `python scripts/dev.py secrets`. ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+secrets/
+
+# --- Java / Maven ---
+target/
+.mvn/wrapper/maven-wrapper.jar
+*.class
+
+# --- Python ---
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.jqwik-database
+*.egg-info/
+build/
+dist/
+
+# --- TypeScript (Phase 13/15) ---
+node_modules/
+
+# --- IDE / OS ---
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db

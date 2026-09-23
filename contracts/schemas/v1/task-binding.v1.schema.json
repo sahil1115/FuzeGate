@@ -1,0 +1,137 @@
+{
+  "$defs": {
+    "TaskActor": {
+      "additionalProperties": false,
+      "description": "Actor behind a task action; principal absent only for SYSTEM_CLOCK.",
+      "properties": {
+        "actor_type": {
+          "description": "Actor type.",
+          "enum": [
+            "AGENT",
+            "MODEL",
+            "TRUSTED_WORKFLOW",
+            "AUTHORIZED_HUMAN",
+            "SUPERVISOR",
+            "POLICY",
+            "SYSTEM_CLOCK"
+          ],
+          "type": "string"
+        },
+        "principal_id": {
+          "description": "Principal or workload identifier.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        }
+      },
+      "required": [
+        "actor_type"
+      ],
+      "type": "object"
+    },
+    "TaskBinding": {
+      "additionalProperties": false,
+      "description": "Trusted assignment of a task to one workload run.",
+      "properties": {
+        "binding_id": {
+          "description": "Binding id.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "bound_at": {
+          "description": "Creation time.",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$",
+          "type": "string"
+        },
+        "bound_by": {
+          "$ref": "#/$defs/TaskActor"
+        },
+        "environment": {
+          "description": "Run environment.",
+          "enum": [
+            "SANDBOX",
+            "STAGING",
+            "PRODUCTION"
+          ],
+          "type": "string"
+        },
+        "expires_at": {
+          "description": "Binding expiry.",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$",
+          "type": "string"
+        },
+        "initiating_principal": {
+          "description": "Initiating principal.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "run_id": {
+          "description": "Run.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "schema_version": {
+          "const": "fuzegate.task-binding.v1",
+          "description": "Contract version.",
+          "type": "string"
+        },
+        "task_id": {
+          "description": "Assigned task.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "tenant_id": {
+          "description": "Tenant.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "workload_id": {
+          "description": "Workload.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        }
+      },
+      "required": [
+        "schema_version",
+        "binding_id",
+        "tenant_id",
+        "task_id",
+        "workload_id",
+        "run_id",
+        "initiating_principal",
+        "environment",
+        "bound_by",
+        "bound_at"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "urn:fuzegate:schema:task-binding:v1",
+  "$ref": "#/$defs/TaskBinding",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Trusted assignment of a task to one workload run.",
+  "title": "TaskBinding",
+  "x-fuzegate-canonicalization": "Digests use RFC 8785 JSON Canonicalization Scheme bytes prefixed by a domain-separation tag; see docs/contracts.md.",
+  "x-fuzegate-parse-limits": {
+    "max_bytes": 262144,
+    "max_collection_size": 256,
+    "max_depth": 12,
+    "max_string_code_points": 16384
+  },
+  "x-fuzegate-parsing": "Strict UTF-8 without BOM; duplicate member names (after escape decoding) rejected; null never accepted (optional members are omitted); integers only, within +/-(2^53-1); no unpaired surrogates or noncharacters; no trailing content."
+}

@@ -1,0 +1,1 @@
+{"schema_version":"fuzegate.action-proposal.v1","action":"refund.create","request_id":"req-refund-0001","task_ref":"task-refund-cust-a-0001","arguments":{"order_id":"order-A-1","amount":{"minor_units":2500,"currency":"USD"},"reason_code":"DAMAGED"}}
