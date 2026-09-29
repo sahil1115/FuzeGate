@@ -12,17 +12,41 @@
 
   <artifactId>fuzegate-broker</artifactId>
   <name>FuzeGate :: Broker</name>
-  <description>Action Broker / PEP: agent-facing API and orchestration workers (API routes arrive in Phase 3+).</description>
+  <description>Action Broker / PEP: agent-facing API. Authenticated support.read decided by the Phase 4 policy decision point (task scope, authority, signed Cedar policy, obligations) and served via the executor. Holds no downstream credentials.</description>
 
   <dependencies>
     <dependency>
       <groupId>dev.fuzegate</groupId>
       <artifactId>fuzegate-platform</artifactId>
     </dependency>
+    <dependency>
+      <groupId>dev.fuzegate</groupId>
+      <artifactId>fuzegate-identity</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.fuzegate</groupId>
+      <artifactId>fuzegate-domain</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.fuzegate</groupId>
+      <artifactId>fuzegate-policy</artifactId>
+    </dependency>
 
     <dependency>
       <groupId>dev.fuzegate</groupId>
       <artifactId>fuzegate-testing</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>net.jqwik</groupId>
+      <artifactId>jqwik</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>dev.fuzegate</groupId>
+      <artifactId>fuzegate-contracts</artifactId>
+      <version>${project.version}</version>
+      <type>test-jar</type>
       <scope>test</scope>
     </dependency>
   </dependencies>
@@ -33,6 +57,10 @@
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
+        <configuration>
+          <!-- Keep the plain jar as the main artifact so fuzegate-e2e can depend on it. -->
+          <classifier>exec</classifier>
+        </configuration>
       </plugin>
     </plugins>
   </build>

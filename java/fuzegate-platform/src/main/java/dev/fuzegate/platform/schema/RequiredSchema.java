@@ -7,7 +7,7 @@ public final class RequiredSchema {
   public static final String SCHEMA = "fuzegate";
 
   /** Flyway version that must be applied before a service reports readiness. */
-  public static final String VERSION = "2";
+  public static final String VERSION = "17";
 
   private RequiredSchema() {}
 }

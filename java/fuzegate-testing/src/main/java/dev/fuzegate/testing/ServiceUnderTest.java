@@ -7,6 +7,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -29,11 +30,27 @@ public final class ServiceUnderTest implements AutoCloseable {
   }
 
   public static ServiceUnderTest start(Class<?> application, Map<String, String> properties) {
+    Map<String, String> effective = new LinkedHashMap<>();
+    effective.put("spring.config.name", configName(application));
+    effective.putAll(properties);
     String[] args =
-        properties.entrySet().stream()
+        effective.entrySet().stream()
             .map(entry -> "--" + entry.getKey() + "=" + entry.getValue())
             .toArray(String[]::new);
     return new ServiceUnderTest(SpringApplication.run(application, args));
+  }
+
+  /**
+   * Each service reads {@code fuzegate-<service>.yaml} rather than {@code application.yaml}, so
+   * several services can run in one JVM without reading each other's configuration.
+   */
+  static String configName(Class<?> application) {
+    String simple = application.getSimpleName();
+    if (!simple.endsWith("Application")) {
+      throw new IllegalArgumentException("not a FuzeGate application class: " + simple);
+    }
+    return "fuzegate-"
+        + simple.substring(0, simple.length() - "Application".length()).toLowerCase(Locale.ROOT);
   }
 
   /** Baseline valid properties for a service connecting as {@code role}. */
@@ -49,6 +66,31 @@ public final class ServiceUnderTest implements AutoCloseable {
 
   public ConfigurableApplicationContext context() {
     return context;
+  }
+
+  public int port() {
+    return port;
+  }
+
+  public String baseUrl() {
+    return "http://127.0.0.1:" + port;
+  }
+
+  public HttpResponse<String> post(String path, byte[] body, Map<String, String> headers) {
+    HttpRequest.Builder request =
+        HttpRequest.newBuilder(URI.create(baseUrl() + path))
+            .timeout(Duration.ofSeconds(20))
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofByteArray(body));
+    headers.forEach(request::header);
+    try {
+      return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    } catch (IOException e) {
+      throw new IllegalStateException("HTTP request failed: " + path, e);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("Interrupted: " + path, e);
+    }
   }
 
   public HttpResponse<String> get(String path) {

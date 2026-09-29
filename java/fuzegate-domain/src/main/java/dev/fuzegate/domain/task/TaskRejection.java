@@ -15,7 +15,9 @@ public enum TaskRejection {
   /** A bound contract version/digest is no longer current. */
   TASK_VERSION_STALE,
   /** A bound lifecycle generation is no longer current (pause, resume or other transition). */
-  TASK_GENERATION_STALE;
+  TASK_GENERATION_STALE,
+  /** The operation or target resource is outside the task contract's deterministic scope. */
+  TASK_SCOPE_VIOLATION;
 
   /** Sanitized code returned to agents. */
   public String agentFacingCode() {
@@ -24,6 +26,7 @@ public enum TaskRejection {
       case TASK_NOT_ACTIVE -> "TASK_NOT_ACTIVE";
       case TASK_ENVIRONMENT_MISMATCH -> "TASK_ENVIRONMENT_MISMATCH";
       case TASK_VERSION_STALE, TASK_GENERATION_STALE -> "TASK_STATE_CHANGED";
+      case TASK_SCOPE_VIOLATION -> "TASK_SCOPE_VIOLATION";
     };
   }
 }

@@ -1,0 +1,12 @@
+# Control plane service (approvals, task administration). Datasource settings come from the
+# environment (SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME=fuzegate_control,
+# SPRING_DATASOURCE_PASSWORD) and FUZEGATE_ENVIRONMENT is required; there are deliberately no
+# defaults. Without fuzegate.control.* every control API request is refused (fail closed).
+spring:
+  application:
+    name: fuzegate-control
+  config:
+    import: classpath:fuzegate-platform.yaml
+
+server:
+  port: 8083

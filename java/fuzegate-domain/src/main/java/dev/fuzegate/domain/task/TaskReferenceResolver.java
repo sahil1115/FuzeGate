@@ -2,6 +2,7 @@ package dev.fuzegate.domain.task;
 
 import dev.fuzegate.contracts.digest.Digest;
 import dev.fuzegate.contracts.model.Environment;
+import dev.fuzegate.contracts.model.PrincipalId;
 import dev.fuzegate.contracts.model.RunId;
 import dev.fuzegate.contracts.model.TaskBindingRef;
 import dev.fuzegate.contracts.model.TaskId;
@@ -17,9 +18,9 @@ import java.util.function.Function;
 /**
  * Resolves which task a request acts under (TINV-01, TINV-05). The caller's task_ref is only a
  * lookup hint: the answer comes from trusted bindings for the authenticated run and the trusted
- * current task state. Every failure path denies; there is no "no task = unrestricted" fallback.
- * Runtime wiring into the broker is Phase 10; the executor re-check ({@link #checkCurrent}) is
- * Phase 8.
+ * current task state. Every failure path denies; there is no "no task = unrestricted" fallback. The
+ * broker uses it for reads from Phase 3 and for effects from Phase 10; the executor re-check
+ * ({@link #checkCurrent}) is Phase 8.
  */
 public final class TaskReferenceResolver {
 
@@ -31,10 +32,15 @@ public final class TaskReferenceResolver {
    * @param tenant tenant
    * @param workload workload
    * @param run run
+   * @param principal initiating principal on whose behalf the run acts
    * @param environment environment the run executes in
    */
   public record RunContext(
-      TenantId tenant, WorkloadId workload, RunId run, Environment environment) {}
+      TenantId tenant,
+      WorkloadId workload,
+      RunId run,
+      PrincipalId principal,
+      Environment environment) {}
 
   /**
    * Trusted current state of a task (from the tasks table, never from the caller).
@@ -89,6 +95,7 @@ public final class TaskReferenceResolver {
             .filter(b -> b.tenant().equals(context.tenant()))
             .filter(b -> b.workload().equals(context.workload()))
             .filter(b -> b.run().equals(context.run()))
+            .filter(b -> b.initiatingPrincipal().equals(context.principal()))
             .filter(b -> b.expiresAt().map(now::isBefore).orElse(true))
             .toList();
     List<TaskBinding> usable =

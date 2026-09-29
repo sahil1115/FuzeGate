@@ -14,8 +14,10 @@ import dev.fuzegate.contracts.action.Reservation;
 import dev.fuzegate.contracts.action.ResolvedAction;
 import dev.fuzegate.contracts.json.JsonObject;
 import dev.fuzegate.contracts.json.ParseLimits;
+import dev.fuzegate.contracts.read.SupportReadResult;
 import dev.fuzegate.contracts.schema.JsonSchemaExporter;
 import dev.fuzegate.contracts.schema.ObjectSpec;
+import dev.fuzegate.contracts.task.AssignedTasks;
 import dev.fuzegate.contracts.task.TaskBinding;
 import dev.fuzegate.contracts.task.TaskChangeRequest;
 import dev.fuzegate.contracts.task.TaskContract;
@@ -56,6 +58,8 @@ public final class ContractCatalog {
     trusted(documents, "task-lifecycle-event.v1", TaskLifecycleEvent.SCHEMA);
     trusted(documents, "action-status.v1", ActionStatusView.SCHEMA);
     trusted(documents, "error.v1", ErrorResponse.SCHEMA);
+    trusted(documents, "support-read-result.v1", SupportReadResult.SCHEMA);
+    trusted(documents, "assigned-tasks.v1", AssignedTasks.SCHEMA);
     return documents;
   }
 
@@ -72,6 +76,8 @@ public final class ContractCatalog {
     List<ObjectSpec> specs = new java.util.ArrayList<>(ActionProposal.schemas());
     specs.add(ActionStatusView.SCHEMA);
     specs.add(ErrorResponse.SCHEMA);
+    specs.add(SupportReadResult.SCHEMA);
+    specs.add(AssignedTasks.SCHEMA);
     return specs;
   }
 }

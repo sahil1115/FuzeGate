@@ -1,0 +1,25 @@
+# ENV-CONTAIN namespaces.
+#   fg-system    trusted FuzeGate components, the synthetic provider (protected system) and PostgreSQL
+#   fg-workload  the untrusted agent workload (default-deny; egress only to the broker)
+#   fg-control   TEST INSTRUMENT ONLY: an unrestricted prober that proves every blocked target is
+#                actually live, so a blocked result means "policy dropped it", not "nothing there"
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: fg-system
+  labels:
+    fuzegate.dev/zone: enforcement
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: fg-workload
+  labels:
+    fuzegate.dev/zone: untrusted-workload
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: fg-control
+  labels:
+    fuzegate.dev/zone: test-instrument

@@ -18,15 +18,27 @@ strict = true
 files = [
   "fuzegate-sdk/src",
   "fuzegate-sdk/tests",
+  "fuzegate-demo/src",
+  "fuzegate-demo/tests",
   "fuzegate-harness/src",
   "fuzegate-harness/tests",
   "../scripts/dev.py",
   "../scripts/generate_contract_fixtures.py",
+  "../scripts/containment.py",
+  "../scripts/containment_a2.py",
+  "../scripts/containment_kill.py",
+  "../scripts/mutation_check.py",
+  "../deploy/k8s/containment/probe",
 ]
-mypy_path = ["fuzegate-sdk/src", "fuzegate-harness/src"]
+mypy_path = ["fuzegate-sdk/src", "fuzegate-sdk/tests", "fuzegate-demo/src", "fuzegate-harness/src"]
 explicit_package_bases = true
+# Both test directories have a conftest.py; the SDK one is checked.
+exclude = ['fuzegate-demo/tests/conftest\.py']
 
 [tool.pytest.ini_options]
-testpaths = ["fuzegate-sdk/tests", "fuzegate-harness/tests"]
-pythonpath = ["fuzegate-sdk/src", "fuzegate-harness/src"]
+testpaths = ["fuzegate-sdk/tests", "fuzegate-demo/tests", "fuzegate-harness/tests"]
+pythonpath = ["fuzegate-sdk/src", "fuzegate-sdk/tests", "fuzegate-demo/src", "fuzegate-harness/src"]
 addopts = ["-ra", "--strict-markers", "--import-mode=importlib"]
+markers = [
+  "covers(*ids): stable coverage-matrix test ids (docs/coverage-matrix.md) this test verifies",
+]

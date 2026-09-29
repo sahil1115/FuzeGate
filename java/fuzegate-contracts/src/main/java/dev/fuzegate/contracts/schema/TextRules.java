@@ -31,7 +31,10 @@ public final class TextRules {
     }
   }
 
-  static boolean forbidden(int cp) {
+  /**
+   * Whether a code point is forbidden in FuzeGate text (also used to sanitize untrusted output).
+   */
+  public static boolean forbidden(int cp) {
     if (cp < 0x20) {
       return cp != 0x0A && cp != 0x09;
     }

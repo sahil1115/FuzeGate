@@ -1,0 +1,228 @@
+# ENV-CONTAIN network policy (enforced by Calico). Default deny everywhere; each allowed flow is
+# listed explicitly. The workload gets NO DNS exception at all: it reaches the broker through a
+# fixed ClusterIP (hostAliases), so kube-dns, external DNS and every other destination stay blocked.
+#
+# fg-control is a TEST INSTRUMENT namespace: its prober may reach trusted-zone pods so that each
+# "blocked from the workload" result can be contrasted with "reachable from elsewhere". It does not
+# exist in any pilot or production profile.
+
+# --- Untrusted workload zone -------------------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: fg-workload
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent-egress-broker-only
+  namespace: fg-workload
+spec:
+  # Phase 11: a pod the supervisor labelled fuzegate.dev/contained matches no allow policy, so
+  # the default deny applies to its new connections (the egress cut).
+  podSelector:
+    matchLabels: {app: agent}
+    matchExpressions:
+      - {key: fuzegate.dev/contained, operator: DoesNotExist}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: fg-system}
+          podSelector:
+            matchLabels: {app: fuzegate-broker}
+      ports:
+        - {protocol: TCP, port: 8080}
+---
+# --- Trusted zone ------------------------------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: fg-system
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# Trusted components resolve each other by service name: DNS to kube-dns only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: system-dns-egress
+  namespace: fg-system
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: broker
+  namespace: fg-system
+spec:
+  podSelector:
+    matchLabels: {app: fuzegate-broker}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: fg-workload}
+          podSelector:
+            matchLabels: {app: agent}
+            matchExpressions:
+              - {key: fuzegate.dev/contained, operator: DoesNotExist}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: fg-control}
+      ports:
+        - {protocol: TCP, port: 8080}
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {app: fuzegate-postgres}
+      ports:
+        - {protocol: TCP, port: 5432}
+    - to:
+        - podSelector:
+            matchLabels: {app: fuzegate-executor}
+      ports:
+        - {protocol: TCP, port: 8081}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: executor
+  namespace: fg-system
+spec:
+  podSelector:
+    matchLabels: {app: fuzegate-executor}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: fuzegate-broker}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: fg-control}
+      ports:
+        - {protocol: TCP, port: 8081}
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {app: fuzegate-postgres}
+      ports:
+        - {protocol: TCP, port: 5432}
+    - to:
+        - podSelector:
+            matchLabels: {app: fuzegate-provider}
+      ports:
+        - {protocol: TCP, port: 8090}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: provider
+  namespace: fg-system
+spec:
+  podSelector:
+    matchLabels: {app: fuzegate-provider}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: fuzegate-executor}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: fg-control}
+      ports:
+        - {protocol: TCP, port: 8090}
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {app: fuzegate-postgres}
+      ports:
+        - {protocol: TCP, port: 5432}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: supervisor
+  namespace: fg-system
+spec:
+  podSelector:
+    matchLabels: {app: fuzegate-supervisor}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    # The operator network only (in this profile: the test-instrument namespace).
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: fg-control}
+      ports:
+        - {protocol: TCP, port: 8082}
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {app: fuzegate-postgres}
+      ports:
+        - {protocol: TCP, port: 5432}
+    # Phase 11: its actuator's path to the Kubernetes API server (the control-plane node).
+    - to:
+        - ipBlock: {cidr: "${API_SERVER_IP}/32"}
+      ports:
+        - {protocol: TCP, port: 6443}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres
+  namespace: fg-system
+spec:
+  podSelector:
+    matchLabels: {app: fuzegate-postgres}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values:
+                  - fuzegate-broker
+                  - fuzegate-executor
+                  - fuzegate-supervisor
+                  - fuzegate-provider
+                  - fuzegate-migrate
+                  - fuzegate-devtools
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: fg-control}
+      ports:
+        - {protocol: TCP, port: 5432}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: jobs
+  namespace: fg-system
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: [fuzegate-migrate, fuzegate-devtools]
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {app: fuzegate-postgres}
+      ports:
+        - {protocol: TCP, port: 5432}

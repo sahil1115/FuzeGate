@@ -58,7 +58,7 @@ public record Reservation(
           .required("tenant_id", Types.identifier("Tenant."))
           .required("task", TaskBindingRef.SCHEMA)
           .required("root_task_id", Types.identifier("Root task of the lineage."))
-          .required("lines", Types.set(ReservationLine.SCHEMA, 3, 16, "Reserved quantities."))
+          .required("lines", Types.set(ReservationLine.SCHEMA, 3, 32, "Reserved quantities."))
           .required("state", Types.enumOf(ReservationState.class, "Reservation state."))
           .required("created_at", Types.timestamp("Creation time."))
           .required("expires_at", Types.timestamp("Expiry; ignored for HELD_UNKNOWN."))
@@ -80,7 +80,7 @@ public record Reservation(
             ReservationDimension.ROOT_LINEAGE)) {
       Checks.rule(dimensions.contains(required), "lines", "must reserve " + required.wire());
     }
-    Checks.rule(lines.size() <= 16, "lines", "at most 16 lines");
+    Checks.rule(lines.size() <= 32, "lines", "at most 32 lines");
     Checks.present(state, "state");
     Timestamps.requireMillis(Checks.present(createdAt, "created_at"), "created_at");
     Timestamps.requireMillis(Checks.present(expiresAt, "expires_at"), "expires_at");

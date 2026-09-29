@@ -24,6 +24,8 @@ services:
   postgres:
     # postgres:18.6-bookworm, pinned by digest 2026-09-23 (ADR-0001).
     image: postgres:18.6-bookworm@sha256:3725f4e2499eef5134592b3b4ab79a543ed7f8e533b05b5b637af926630f6650
+    # Slots kept back for the supervisor's kill path (pg_use_reserved_connections, ADR-0016).
+    command: ["postgres", "-c", "reserved_connections=4"]
     environment:
       POSTGRES_DB: fuzegate
       POSTGRES_USER: fuzegate_admin

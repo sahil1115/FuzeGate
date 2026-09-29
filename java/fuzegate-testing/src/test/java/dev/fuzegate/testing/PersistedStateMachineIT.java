@@ -325,8 +325,21 @@ class PersistedStateMachineIT {
     }
   }
 
+  /**
+   * Phase 3 grants the broker read access to task state (V3); Phase 5 lets it read and create
+   * PROPOSED actions with their idempotency record (V5); Phase 6 lets it read reservations and move
+   * an action's state (only its own BROKER transitions, enforced by a trigger), but never change
+   * any other action column or delete. Phase 7 (V9) lets the broker read signed grants, which it
+   * needs to build the execution envelope; no runtime role can write a grant (consumption goes
+   * through the claim function only). Phase 8 (V10) lets the executor read the durable records an
+   * execution envelope names, but it can write nothing and lock nothing directly: it moves an
+   * action only through the owner-run dispatch fence and outcome functions. Phase 9 (V11): intents,
+   * attempts and outbox entries are written only through the owner-run commit, claim, fence and
+   * recovery functions. The supervisor still has no access to task, action, grant or reservation
+   * state (Phase 11: it reads what it reports only through reviewed owner-run functions).
+   */
   @Test
-  void runtimeRolesHaveNoPrivilegesOnPhaseTwoTables() throws SQLException {
+  void runtimeRolesHaveOnlyTheirGrantedPrivilegesOnPhaseTwoTables() throws SQLException {
     for (DbRole role : new DbRole[] {DbRole.BROKER, DbRole.EXECUTOR, DbRole.SUPERVISOR}) {
       try (Connection c = db.connect(role, PostgresFixture.DATABASE);
           Statement s = c.createStatement()) {
@@ -334,11 +347,90 @@ class PersistedStateMachineIT {
             new String[] {
               "tasks", "task_contract_versions", "actions", "approval_grants", "reservations"
             }) {
+          boolean readable =
+              role == DbRole.EXECUTOR
+                  || (role == DbRole.BROKER
+                      && (table.equals("tasks")
+                          || table.equals("task_contract_versions")
+                          || table.equals("actions")
+                          || table.equals("approval_grants")
+                          || table.equals("reservations")));
+          if (readable) {
+            s.executeQuery("select 1 from fuzegate." + table).close();
+            continue;
+          }
           assertThatThrownBy(() -> s.executeQuery("select 1 from fuzegate." + table))
               .as(role + " " + table)
               .isInstanceOf(SQLException.class)
               .extracting(e -> ((SQLException) e).getSQLState())
               .isEqualTo(INSUFFICIENT_PRIVILEGE);
+        }
+        if (role == DbRole.EXECUTOR) {
+          for (String write :
+              new String[] {
+                "update fuzegate.actions set state = state",
+                "update fuzegate.actions set state_version = state_version",
+                "insert into fuzegate.action_state_history select * from"
+                    + " fuzegate.action_state_history where false",
+                "update fuzegate.tasks set lifecycle_state = lifecycle_state",
+                "update fuzegate.reservations set state = state",
+                "update fuzegate.approval_grants set consumed_by_attempt_id = grant_id",
+                "update fuzegate.idempotency_records set downstream_key = downstream_key",
+                "insert into fuzegate.outcome_receipts select * from fuzegate.outcome_receipts"
+                    + " where false",
+                "update fuzegate.kill_switches set generation = generation",
+                "insert into fuzegate.executor_dispatches select * from"
+                    + " fuzegate.executor_dispatches where false",
+                "delete from fuzegate.executor_dispatches",
+                // Phase 9 (V11): outbox claims and intents only through the owner-run functions.
+                "update fuzegate.dispatch_outbox set status = status",
+                "insert into fuzegate.dispatch_outbox select * from fuzegate.dispatch_outbox"
+                    + " where false",
+                "insert into fuzegate.execution_intents select * from fuzegate.execution_intents"
+                    + " where false",
+                // No row-lock privilege either: only the fence locks, as the owner.
+                "select 1 from fuzegate.tasks for share",
+                "select 1 from fuzegate.kill_switches for share",
+                "select 1 from fuzegate.actions for update"
+              }) {
+            assertThatThrownBy(() -> s.execute(write))
+                .as(write)
+                .isInstanceOf(SQLException.class)
+                .extracting(e -> ((SQLException) e).getSQLState())
+                .isEqualTo(INSUFFICIENT_PRIVILEGE);
+          }
+        }
+        if (role == DbRole.BROKER) {
+          for (String write :
+              new String[] {
+                "update fuzegate.actions set tenant_id = tenant_id",
+                // Phase 10 (V12) grants the broker the write-once binding columns (action_digest,
+                // task_id, contract_version, contract_digest, lifecycle_generation); the V2 trigger
+                // keeps them write-once. Every other column stays refused.
+                "update fuzegate.actions set request_digest = request_digest",
+                "update fuzegate.actions set release_status = release_status",
+                "delete from fuzegate.actions",
+                "update fuzegate.reservations set expires_at = expires_at",
+                "delete from fuzegate.reservations",
+                "update fuzegate.idempotency_records set downstream_key = downstream_key",
+                "delete from fuzegate.idempotency_records",
+                "update fuzegate.approval_grants set consumed_by_attempt_id = grant_id",
+                "update fuzegate.approval_grants set revoked_at = now()",
+                "delete from fuzegate.approval_grants",
+                // Phase 9 (V11): the broker writes intents, claims and outbox entries only through
+                // the atomic commit and recovery functions.
+                "insert into fuzegate.execution_intents (intent_id) values ('x')",
+                "insert into fuzegate.execution_attempts (attempt_id) values ('x')",
+                "insert into fuzegate.dispatch_outbox (intent_id) values ('x')",
+                "update fuzegate.dispatch_outbox set status = status",
+                "delete from fuzegate.dispatch_outbox"
+              }) {
+            assertThatThrownBy(() -> s.executeUpdate(write))
+                .as(write)
+                .isInstanceOf(SQLException.class)
+                .extracting(e -> ((SQLException) e).getSQLState())
+                .isEqualTo(INSUFFICIENT_PRIVILEGE);
+          }
         }
       }
     }

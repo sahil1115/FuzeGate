@@ -14,7 +14,8 @@ public enum SecurityDependency {
   CREDENTIAL_PROVIDER("Executor-only credential custody", 8),
   DURABLE_INTENT("Durable intent and evidence journal", 9),
   KILL_STATE("Independent kill generation and leases", 11),
-  DATA_RELEASE("Data-release and output controls", 12);
+  DATA_RELEASE("Data-release and output controls", 12),
+  RECOVERY_FENCE("Restore fencing: no dispatch while a recovery fence is up", 17);
 
   private final String description;
   private final int implementingPhase;

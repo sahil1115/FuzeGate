@@ -32,6 +32,11 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>
     </dependency>
+    <!-- DevIdentityProvider: a local OIDC IdP for tests (simulated MFA claims, never enterprise). -->
+    <dependency>
+      <groupId>com.nimbusds</groupId>
+      <artifactId>nimbus-jose-jwt</artifactId>
+    </dependency>
     <dependency>
       <groupId>dev.fuzegate</groupId>
       <artifactId>fuzegate-contracts</artifactId>

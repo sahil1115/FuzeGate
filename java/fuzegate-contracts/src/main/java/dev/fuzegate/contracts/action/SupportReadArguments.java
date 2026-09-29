@@ -32,7 +32,7 @@ public record SupportReadArguments(
           .required(
               "fields",
               Types.set(
-                  Types.enumOf(SupportField.class, "Readable field."), 1, 6, "Fields to read."))
+                  Types.enumOf(SupportField.class, "Readable field."), 1, 8, "Fields to read."))
           .build();
 
   public SupportReadArguments {

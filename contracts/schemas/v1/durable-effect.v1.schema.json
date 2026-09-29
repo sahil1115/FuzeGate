@@ -133,7 +133,10 @@
             "BYTES",
             "RECIPIENTS",
             "RECORDS",
-            "TOKENS"
+            "TOKENS",
+            "IN_FLIGHT",
+            "EFFECTS",
+            "IRREVERSIBLE_EFFECTS"
           ],
           "type": "string"
         }

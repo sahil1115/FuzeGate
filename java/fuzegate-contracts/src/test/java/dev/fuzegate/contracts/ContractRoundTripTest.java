@@ -72,6 +72,7 @@ class ContractRoundTripTest {
             new ActionId("act-0001"),
             ActionState.SUCCEEDED,
             ReleaseStatus.WITHHELD,
+            Optional.empty(),
             Optional.empty());
     ErrorResponse error = new ErrorResponse("TASK_UNAVAILABLE", Optional.empty(), Optional.empty());
     return List.of(

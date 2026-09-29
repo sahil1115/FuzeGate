@@ -12,5 +12,81 @@
 
   <artifactId>fuzegate-policy</artifactId>
   <name>FuzeGate :: Policy</name>
-  <description>Placeholder module (Phase 1 scaffold). PolicyEvaluator interface and Cedar integration via cedar-java (Phase 4, ADR-0004).</description>
+  <description>Phase 4 policy decision point: trusted capability registry, signed and versioned
+    policy bundles, the actual Cedar engine (cedar-java) in a killable out-of-process evaluator,
+    FuzeGate obligations and the task/principal/workload intersection (ADR-0004, ADR-0006,
+    ADR-0009).</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>dev.fuzegate</groupId>
+      <artifactId>fuzegate-contracts</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.fuzegate</groupId>
+      <artifactId>fuzegate-domain</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.cedarpolicy</groupId>
+      <artifactId>cedar-java</artifactId>
+      <classifier>uber</classifier>
+    </dependency>
+    <!-- cedar-java declares Jackson 2 at runtime scope only; its API classes carry Jackson
+         annotations, so compile against the same Boot-managed version it runs with. -->
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-api</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>dev.fuzegate</groupId>
+      <artifactId>fuzegate-contracts</artifactId>
+      <version>${project.version}</version>
+      <type>test-jar</type>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>net.jqwik</groupId>
+      <artifactId>jqwik</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <configuration>
+          <!-- cedar-java classes reference SpotBugs annotations it does not ship; javac reports
+               them as missing annotation methods ("classfile" lint). All other lints stay on. -->
+          <compilerArgs combine.children="append">
+            <arg>-Xlint:-classfile</arg>
+          </compilerArgs>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <!-- In-process Cedar is allowed only in unit tests (ADR-0004); JDK 24+ restricts JNI. -->
+          <argLine>--enable-native-access=ALL-UNNAMED</argLine>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
 </project>

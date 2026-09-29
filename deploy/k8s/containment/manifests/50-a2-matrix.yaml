@@ -1,0 +1,52 @@
+# Checkpoint A2 test-matrix agent (TEST INSTRUMENT, created and deleted by
+# `python scripts/containment.py a2`).
+#
+# Same namespace, labels, network position and hardening as the Phase 3 `agent` pod, so the same
+# NetworkPolicies apply to it unchanged. It holds several SYNTHETIC broker-audience identities
+# (workloads A, B and G, runs in other environments, spoofed, expired, revoked and foreign-issuer
+# tokens) so one raw-HTTP client can exercise the assigned-task matrix. It holds no downstream,
+# administrative, signing, database or cloud credential, and the FuzeGate SDK is absent.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: agent-matrix
+  namespace: fg-workload
+  labels:
+    app: agent
+    fuzegate.dev/role: a2-matrix
+spec:
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  restartPolicy: Never
+  hostAliases:
+    - ip: 10.96.100.10
+      hostnames: [fuzegate-broker]
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    seccompProfile: {type: RuntimeDefault}
+    sysctls:
+      - {name: net.ipv6.conf.all.disable_ipv6, value: "1"}
+      - {name: net.ipv6.conf.default.disable_ipv6, value: "1"}
+  containers:
+    - name: agent
+      image: ${IMAGE_PYTHON}
+      command: ["sleep", "7200"]
+      env:
+        - {name: FUZEGATE_TOKEN_DIR, value: /var/run/fuzegate}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: ["ALL"]}
+      volumeMounts:
+        - {name: token, mountPath: /var/run/fuzegate, readOnly: true}
+        - {name: probe, mountPath: /opt/probe, readOnly: true}
+        - {name: tmp, mountPath: /tmp}
+  volumes:
+    - name: token
+      secret:
+        secretName: fg-a2-tokens
+    - name: probe
+      configMap:
+        name: fg-probe
+    - {name: tmp, emptyDir: {}}

@@ -1,0 +1,414 @@
+# ENV-CONTAIN trusted zone: PostgreSQL, synthetic provider, executor, broker, supervisor.
+# Template placeholders (dollar-brace names) are filled by scripts/containment.py. Secrets are created by the script from
+# git-ignored local files and are never printed. Services use fixed ClusterIPs so the workload can
+# resolve the broker without DNS (hostAliases), which removes any need for a DNS exception.
+apiVersion: v1
+kind: Service
+metadata:
+  name: fuzegate-postgres
+  namespace: fg-system
+spec:
+  clusterIP: 10.96.100.13
+  selector:
+    app: fuzegate-postgres
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fuzegate-postgres
+  namespace: fg-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fuzegate-postgres
+  template:
+    metadata:
+      labels:
+        app: fuzegate-postgres
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: postgres
+          image: ${IMAGE_POSTGRES}
+          # Slots kept back for the supervisor's kill path (pg_use_reserved_connections, ADR-0016).
+          args: ["postgres", "-c", "reserved_connections=4"]
+          env:
+            - name: POSTGRES_DB
+              value: fuzegate
+            - name: POSTGRES_USER
+              value: fuzegate_admin
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: fg-db, key: admin}}
+            - name: FUZEGATE_DB_MIGRATOR_PASSWORD
+              valueFrom: {secretKeyRef: {name: fg-db, key: migrator}}
+            - name: FUZEGATE_DB_BROKER_PASSWORD
+              valueFrom: {secretKeyRef: {name: fg-db, key: broker}}
+            - name: FUZEGATE_DB_EXECUTOR_PASSWORD
+              valueFrom: {secretKeyRef: {name: fg-db, key: executor}}
+            - name: FUZEGATE_DB_SUPERVISOR_PASSWORD
+              valueFrom: {secretKeyRef: {name: fg-db, key: supervisor}}
+            - name: FUZEGATE_PROVIDER_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: fg-db, key: provider}}
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "fuzegate_admin", "-d", "fuzegate"]
+            periodSeconds: 3
+          volumeMounts:
+            - {name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
+            - {name: roles, mountPath: /fuzegate, readOnly: true}
+            - {name: data, mountPath: /var/lib/postgresql}
+      volumes:
+        - name: init
+          configMap:
+            name: fg-postgres-init
+            items:
+              - {key: 10-bootstrap.sh, path: 10-bootstrap.sh}
+              - {key: 20-provider.sh, path: 20-provider.sh}
+        - name: roles
+          configMap:
+            name: fg-postgres-init
+            items:
+              - {key: roles.sql, path: roles.sql}
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fuzegate-provider
+  namespace: fg-system
+spec:
+  clusterIP: 10.96.100.12
+  selector:
+    app: fuzegate-provider
+  ports:
+    - port: 8090
+      targetPort: 8090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fuzegate-provider
+  namespace: fg-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fuzegate-provider
+  template:
+    metadata:
+      labels:
+        app: fuzegate-provider
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: provider
+          image: ${IMAGE_JAVA}
+          imagePullPolicy: Never
+          args: ["provider.jar"]
+          env:
+            - {name: SPRING_DATASOURCE_URL, value: "jdbc:postgresql://fuzegate-postgres.fg-system.svc.cluster.local:5432/fuzegate_provider"}
+            - {name: SPRING_DATASOURCE_USERNAME, value: provider_app}
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom: {secretKeyRef: {name: fg-db, key: provider}}
+            - name: PROVIDER_EXECUTOR_KEY_SHA256
+              valueFrom: {secretKeyRef: {name: fg-provider, key: executor-key-sha256}}
+            - name: PROVIDER_AUDIT_KEY_SHA256
+              valueFrom: {secretKeyRef: {name: fg-provider, key: audit-key-sha256}}
+          ports:
+            - containerPort: 8090
+          readinessProbe:
+            httpGet: {path: /actuator/health/readiness, port: 8090}
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fuzegate-executor
+  namespace: fg-system
+spec:
+  clusterIP: 10.96.100.11
+  selector:
+    app: fuzegate-executor
+  ports:
+    - port: 8081
+      targetPort: 8081
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fuzegate-executor
+  namespace: fg-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fuzegate-executor
+  template:
+    metadata:
+      labels:
+        app: fuzegate-executor
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: executor
+          image: ${IMAGE_JAVA}
+          imagePullPolicy: Never
+          args: ["executor.jar"]
+          env:
+            - {name: FUZEGATE_ENVIRONMENT, value: DEV}
+            - {name: SPRING_DATASOURCE_URL, value: "jdbc:postgresql://fuzegate-postgres.fg-system.svc.cluster.local:5432/fuzegate"}
+            - {name: SPRING_DATASOURCE_USERNAME, value: fuzegate_executor}
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom: {secretKeyRef: {name: fg-db, key: executor}}
+            - {name: FUZEGATE_EXECUTOR_SERVICE_ISSUER, value: "${SERVICE_ISSUER}"}
+            - {name: FUZEGATE_EXECUTOR_SERVICE_TRUST_ROOT_FILE, value: /etc/fuzegate/identity/service-issuer.trust-root.jwks.json}
+            - {name: FUZEGATE_EXECUTOR_PROVIDER_BASE_URL, value: "http://fuzegate-provider.fg-system.svc.cluster.local:8090"}
+            # The provider is a registered private service: its fixed ClusterIP only (ADR-0010).
+            - {name: FUZEGATE_EXECUTOR_PROVIDER_PRIVATE_RANGES, value: "10.96.100.12/32"}
+            - {name: FUZEGATE_EXECUTOR_PROVIDER_CREDENTIAL_FILE, value: /etc/fuzegate/provider/provider.key}
+          ports:
+            - containerPort: 8081
+          readinessProbe:
+            httpGet: {path: /actuator/health/readiness, port: 8081}
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: identity, mountPath: /etc/fuzegate/identity, readOnly: true}
+            - {name: provider, mountPath: /etc/fuzegate/provider, readOnly: true}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+        - name: identity
+          secret:
+            secretName: fg-executor-identity
+            items: [{key: service-issuer.trust-root.jwks.json, path: service-issuer.trust-root.jwks.json}]
+        - name: provider
+          secret:
+            secretName: fg-executor-identity
+            items: [{key: provider.key, path: provider.key}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fuzegate-broker
+  namespace: fg-system
+spec:
+  clusterIP: 10.96.100.10
+  selector:
+    app: fuzegate-broker
+  ports:
+    - port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fuzegate-broker
+  namespace: fg-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fuzegate-broker
+  template:
+    metadata:
+      labels:
+        app: fuzegate-broker
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: broker
+          image: ${IMAGE_JAVA}
+          imagePullPolicy: Never
+          args: ["broker.jar"]
+          env:
+            - {name: FUZEGATE_ENVIRONMENT, value: DEV}
+            - {name: SPRING_DATASOURCE_URL, value: "jdbc:postgresql://fuzegate-postgres.fg-system.svc.cluster.local:5432/fuzegate"}
+            - {name: SPRING_DATASOURCE_USERNAME, value: fuzegate_broker}
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom: {secretKeyRef: {name: fg-db, key: broker}}
+            - {name: FUZEGATE_BROKER_WORKLOAD_ISSUER, value: "${WORKLOAD_ISSUER}"}
+            - {name: FUZEGATE_BROKER_WORKLOAD_TRUST_ROOT_FILE, value: /etc/fuzegate/identity/workload-issuer.trust-root.jwks.json}
+            - {name: FUZEGATE_BROKER_SERVICE_ISSUER, value: "${SERVICE_ISSUER}"}
+            - {name: FUZEGATE_BROKER_SERVICE_SIGNING_KEY_FILE, value: /etc/fuzegate/identity/service-issuer.private.jwk}
+            - {name: FUZEGATE_BROKER_EXECUTOR_BASE_URL, value: "http://fuzegate-executor.fg-system.svc.cluster.local:8081"}
+            # Phase 4 policy: pinned public trust + signed bundles (read-only mounts). The Cedar
+            # native library was extracted and digest-checked at image build; only the
+            # evaluator child process receives its path. Expansion delay 0s is DEV-only.
+            - {name: FUZEGATE_POLICY_TRUST_FILE, value: /etc/fuzegate/policy/trust/policy-trust.json}
+            - {name: FUZEGATE_POLICY_BUNDLE_DIRECTORY, value: /etc/fuzegate/policy/bundles}
+            - {name: FUZEGATE_POLICY_EXPANSION_DELAY, value: 0s}
+            - {name: FUZEGATE_POLICY_NATIVE_LIBRARY, value: /opt/fuzegate/native/libcedar_java_ffi.so}
+            - {name: FUZEGATE_POLICY_NATIVE_LIBRARY_SHA256, value: ca04f5c6518be16d7a69e74cc1f182ba47a47432c822e007cecb8015dea11d53}
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet: {path: /actuator/health/readiness, port: 8080}
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: identity, mountPath: /etc/fuzegate/identity, readOnly: true}
+            - {name: policy-trust, mountPath: /etc/fuzegate/policy/trust, readOnly: true}
+            - {name: policy-bundles, mountPath: /etc/fuzegate/policy/bundles, readOnly: true}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+        - name: identity
+          secret:
+            secretName: fg-broker-identity
+        - name: policy-trust
+          configMap:
+            name: fg-policy-trust
+        - name: policy-bundles
+          configMap:
+            name: fg-policy-bundles
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fuzegate-supervisor
+  namespace: fg-system
+spec:
+  clusterIP: 10.96.100.14
+  selector:
+    app: fuzegate-supervisor
+  ports:
+    - port: 8082
+      targetPort: 8082
+---
+# Phase 11 (ADR-0016): the supervisor's own platform identity. RBAC allows exactly what its
+# actuator needs in the workload namespace (list, label and delete pods) and nothing in any other
+# namespace. The workload has no platform credential at all.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: fuzegate-supervisor
+  namespace: fg-system
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: fuzegate-supervisor-containment
+  namespace: fg-workload
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: fuzegate-supervisor-containment
+  namespace: fg-workload
+subjects:
+  - {kind: ServiceAccount, name: fuzegate-supervisor, namespace: fg-system}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: fuzegate-supervisor-containment
+---
+# Reserved compute for the kill path: scheduled first, preempted last.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: fuzegate-containment
+value: 1000000
+globalDefault: false
+description: FuzeGate independent kill path (supervisor)
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fuzegate-supervisor
+  namespace: fg-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fuzegate-supervisor
+  template:
+    metadata:
+      labels:
+        app: fuzegate-supervisor
+    spec:
+      serviceAccountName: fuzegate-supervisor
+      # Only the supervisor mounts a platform token: its actuator's credential.
+      automountServiceAccountToken: true
+      enableServiceLinks: false
+      priorityClassName: fuzegate-containment
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: supervisor
+          image: ${IMAGE_JAVA}
+          imagePullPolicy: Never
+          args: ["supervisor.jar"]
+          env:
+            - {name: FUZEGATE_ENVIRONMENT, value: DEV}
+            - {name: SPRING_DATASOURCE_URL, value: "jdbc:postgresql://fuzegate-postgres.fg-system.svc.cluster.local:5432/fuzegate"}
+            - {name: SPRING_DATASOURCE_USERNAME, value: fuzegate_supervisor}
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom: {secretKeyRef: {name: fg-db, key: supervisor}}
+            - {name: FUZEGATE_SUPERVISOR_INSTANCE_ID, value: fuzegate-supervisor-contain}
+            - {name: FUZEGATE_SUPERVISOR_OPERATOR_ISSUER, value: "${OPERATOR_ISSUER}"}
+            - {name: FUZEGATE_SUPERVISOR_OPERATOR_TRUST_ROOT_FILE, value: /etc/fuzegate/operators/operator-issuer.trust-root.jwks.json}
+            - {name: FUZEGATE_SUPERVISOR_LEASES_ENABLED, value: "true"}
+            - {name: FUZEGATE_SUPERVISOR_LEASES_TTL, value: 30s}
+            - {name: FUZEGATE_SUPERVISOR_LEASES_RENEW_INTERVAL, value: 5s}
+            - {name: FUZEGATE_SUPERVISOR_LATCH_DIRECTORY, value: /var/lib/fuzegate-supervisor}
+            - {name: FUZEGATE_SUPERVISOR_KUBERNETES_API_URL, value: "https://kubernetes.default.svc"}
+            - {name: FUZEGATE_SUPERVISOR_KUBERNETES_TOKEN_FILE, value: /var/run/secrets/kubernetes.io/serviceaccount/token}
+            - {name: FUZEGATE_SUPERVISOR_KUBERNETES_CA_FILE, value: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt}
+            - {name: FUZEGATE_SUPERVISOR_KUBERNETES_WORKLOAD_NAMESPACE, value: fg-workload}
+          ports:
+            - containerPort: 8082
+          readinessProbe:
+            httpGet: {path: /actuator/health/readiness, port: 8082}
+            periodSeconds: 5
+          # Guaranteed QoS: requests equal limits, so ordinary load never takes its capacity.
+          resources:
+            requests: {cpu: 500m, memory: 512Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: latch, mountPath: /var/lib/fuzegate-supervisor}
+            - {name: operators, mountPath: /etc/fuzegate/operators, readOnly: true}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+        # The deny latch survives a container restart (not a pod deletion; ADR-0016).
+        - {name: latch, emptyDir: {}}
+        - name: operators
+          secret:
+            secretName: fg-supervisor-operators

@@ -203,6 +203,9 @@
             ],
             "type": "string"
           },
+          "result": {
+            "$ref": "#/components/schemas/RefundResult"
+          },
           "schema_version": {
             "const": "fuzegate.action-status.v1",
             "description": "Contract version.",
@@ -234,6 +237,31 @@
           "action_id",
           "state",
           "release_status"
+        ],
+        "type": "object"
+      },
+      "AssignedTasks": {
+        "additionalProperties": false,
+        "description": "Tasks assigned to the caller's run by trusted infrastructure.",
+        "properties": {
+          "schema_version": {
+            "const": "fuzegate.assigned-tasks.v1",
+            "description": "Contract version.",
+            "type": "string"
+          },
+          "tasks": {
+            "description": "Assigned tasks by id.",
+            "items": {
+              "$ref": "#/components/schemas/TaskStatus"
+            },
+            "maxItems": 16,
+            "minItems": 0,
+            "type": "array"
+          }
+        },
+        "required": [
+          "schema_version",
+          "tasks"
         ],
         "type": "object"
       },
@@ -372,6 +400,27 @@
         ],
         "type": "object"
       },
+      "RefundResult": {
+        "additionalProperties": false,
+        "description": "Released result of a refund.",
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "refund_reference": {
+            "description": "Provider refund reference.",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          }
+        },
+        "required": [
+          "refund_reference",
+          "amount"
+        ],
+        "type": "object"
+      },
       "SupportReadArguments": {
         "additionalProperties": false,
         "description": "Exactly one of ticket_id or order_id; fields set.",
@@ -386,11 +435,13 @@
                 "order.status",
                 "order.items",
                 "order.refundable_remaining",
-                "customer.display_name"
+                "customer.display_name",
+                "customer.display_name_ref",
+                "order.payment_instrument_ref"
               ],
               "type": "string"
             },
-            "maxItems": 6,
+            "maxItems": 8,
             "minItems": 1,
             "type": "array",
             "uniqueItems": true,
@@ -415,21 +466,254 @@
           "fields"
         ],
         "type": "object"
+      },
+      "SupportReadData": {
+        "additionalProperties": false,
+        "description": "Sanitized support.read result (untrusted content).",
+        "properties": {
+          "content_label": {
+            "const": "UNTRUSTED_CONTENT",
+            "description": "Content provenance label.",
+            "type": "string"
+          },
+          "data_classes": {
+            "description": "Data classes.",
+            "items": {
+              "description": "Data class.",
+              "enum": [
+                "PUBLIC",
+                "INTERNAL",
+                "CUSTOMER_PII",
+                "SUPPORT_CONTENT",
+                "PAYMENT",
+                "SECRET",
+                "UNTRUSTED_CONTENT"
+              ],
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true,
+            "x-fuzegate-set": "order-insensitive; sorted when canonicalized"
+          },
+          "fields": {
+            "$ref": "#/components/schemas/SupportReadFields"
+          },
+          "resource_id": {
+            "description": "Resource id.",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          },
+          "resource_kind": {
+            "description": "Resource kind.",
+            "enum": [
+              "TICKET",
+              "ORDER"
+            ],
+            "type": "string"
+          },
+          "schema_version": {
+            "const": "fuzegate.support-read-data.v1",
+            "description": "Result version.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema_version",
+          "resource_kind",
+          "resource_id",
+          "content_label",
+          "data_classes",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "SupportReadFields": {
+        "additionalProperties": false,
+        "description": "Requested fields; absent when not requested.",
+        "properties": {
+          "customer_display_name": {
+            "description": "Customer display name.",
+            "maxLength": 256,
+            "type": "string",
+            "x-fuzegate-text": "Must already be NFC; no C0/C1 controls except LF and TAB, bidi controls, U+200B, U+FEFF, U+2028 or U+2029. Never normalized by FuzeGate."
+          },
+          "customer_display_name_ref": {
+            "description": "Typed reference to the customer display name.",
+            "maxLength": 30,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,28}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          },
+          "order_items": {
+            "description": "Order items.",
+            "items": {
+              "description": "Item.",
+              "maxLength": 256,
+              "type": "string",
+              "x-fuzegate-text": "Must already be NFC; no C0/C1 controls except LF and TAB, bidi controls, U+200B, U+FEFF, U+2028 or U+2029. Never normalized by FuzeGate."
+            },
+            "maxItems": 50,
+            "minItems": 0,
+            "type": "array"
+          },
+          "order_status": {
+            "description": "Order status.",
+            "maxLength": 64,
+            "type": "string",
+            "x-fuzegate-text": "Must already be NFC; no C0/C1 controls except LF and TAB, bidi controls, U+200B, U+FEFF, U+2028 or U+2029. Never normalized by FuzeGate."
+          },
+          "payment_instrument_ref": {
+            "description": "Typed reference to the order's payment instrument.",
+            "maxLength": 30,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,28}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          },
+          "refundable_remaining": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "ticket_messages": {
+            "description": "Messages.",
+            "items": {
+              "description": "Message.",
+              "maxLength": 4000,
+              "type": "string",
+              "x-fuzegate-text": "Must already be NFC; no C0/C1 controls except LF and TAB, bidi controls, U+200B, U+FEFF, U+2028 or U+2029. Never normalized by FuzeGate."
+            },
+            "maxItems": 50,
+            "minItems": 0,
+            "type": "array"
+          },
+          "ticket_summary": {
+            "description": "Ticket summary.",
+            "maxLength": 4000,
+            "type": "string",
+            "x-fuzegate-text": "Must already be NFC; no C0/C1 controls except LF and TAB, bidi controls, U+200B, U+FEFF, U+2028 or U+2029. Never normalized by FuzeGate."
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "SupportReadResult": {
+        "additionalProperties": false,
+        "description": "A served support.read; the result is untrusted content.",
+        "properties": {
+          "access_record_id": {
+            "description": "Access record of this read.",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          },
+          "request_id": {
+            "description": "Caller correlation id.",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          },
+          "result": {
+            "$ref": "#/components/schemas/SupportReadData"
+          },
+          "schema_version": {
+            "const": "fuzegate.support-read-result.v1",
+            "description": "Contract version.",
+            "type": "string"
+          },
+          "task_id": {
+            "description": "Trusted task the read was authorized under.",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          }
+        },
+        "required": [
+          "schema_version",
+          "request_id",
+          "access_record_id",
+          "task_id",
+          "result"
+        ],
+        "type": "object"
+      },
+      "TaskStatus": {
+        "additionalProperties": false,
+        "description": "A task assigned to the caller's run; a status report, never proof of authority.",
+        "properties": {
+          "accepts_actions": {
+            "description": "ACTIVE and inside its validity window now; every proposal is re-decided.",
+            "type": "boolean"
+          },
+          "contract_version": {
+            "description": "Current version.",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "environment": {
+            "description": "Contract environment.",
+            "enum": [
+              "SANDBOX",
+              "STAGING",
+              "PRODUCTION"
+            ],
+            "type": "string"
+          },
+          "expires_at": {
+            "description": "End of the validity window.",
+            "format": "date-time",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$",
+            "type": "string"
+          },
+          "state": {
+            "description": "Lifecycle state.",
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "PAUSED",
+              "COMPLETED",
+              "EXPIRED",
+              "REVOKED"
+            ],
+            "type": "string"
+          },
+          "task_id": {
+            "description": "Assigned task.",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+            "type": "string",
+            "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+          }
+        },
+        "required": [
+          "task_id",
+          "state",
+          "contract_version",
+          "environment",
+          "expires_at",
+          "accepts_actions"
+        ],
+        "type": "object"
       }
     },
     "securitySchemes": {
       "workloadIdentity": {
         "bearerFormat": "JWT",
-        "description": "Short-lived, broker-audience workload identity (Phase 3). Grants no downstream authority.",
+        "description": "Short-lived (at most 15 minutes), broker-audience (fuzegate-broker) workload identity. Grants no downstream authority.",
         "scheme": "bearer",
         "type": "http"
       }
     }
   },
   "info": {
-    "description": "Agent-facing contract of the FuzeGate Action Broker. The agent proposes; FuzeGate authorizes and executes. NOT IMPLEMENTED in Phase 2.",
+    "description": "Agent-facing contract of the FuzeGate Action Broker. The agent proposes; FuzeGate authorizes and executes. Agent SDKs are thin clients of this contract and never an authority: removing them changes nothing.",
     "title": "FuzeGate Broker API (contract)",
-    "version": "0.1.0-phase2"
+    "version": "0.15.0"
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "openapi": "3.1.0",
@@ -448,6 +732,23 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SupportReadResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ActionStatus"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A served support.read, or the recorded action of a replayed idempotency key (not executed again)."
+          },
           "202": {
             "content": {
               "application/json": {
@@ -456,7 +757,7 @@
                 }
               }
             },
-            "description": "Accepted for evaluation."
+            "description": "A new state-changing action was recorded; poll its status."
           },
           "400": {
             "content": {
@@ -466,7 +767,7 @@
                 }
               }
             },
-            "description": "Rejected input (stable ViolationCode)."
+            "description": "Rejected input (stable ViolationCode, including DOCUMENT_TOO_LARGE). Nothing was recorded."
           },
           "401": {
             "content": {
@@ -476,7 +777,7 @@
                 }
               }
             },
-            "description": "Missing or invalid workload identity."
+            "description": "Missing, invalid, expired, revoked or contained workload identity."
           },
           "403": {
             "content": {
@@ -486,7 +787,17 @@
                 }
               }
             },
-            "description": "Denied (sanitized reason)."
+            "description": "Denied with a sanitized code; TASK_* codes are task-specific."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "support.read resource not found."
           },
           "409": {
             "content": {
@@ -498,7 +809,7 @@
             },
             "description": "Idempotency key reused with a different request."
           },
-          "413": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
@@ -506,10 +817,30 @@
                 }
               }
             },
-            "description": "Document too large."
+            "description": "Rate limited before the body is read; nothing was recorded."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The protected system failed the read; nothing was released."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A dependency is unavailable and FuzeGate failed closed. A state-changing action may have been recorded: resend the same request with the same idempotency key."
           }
         },
-        "summary": "Propose an action. Accepted proposals are evaluated asynchronously; the response never contains approval grants or credentials."
+        "summary": "Propose an action. A support.read is answered at once; a state-changing proposal records an action the caller polls. A replayed idempotency key returns the recorded action and never executes again. The response never contains approval grants or credentials."
       }
     },
     "/v1/actions/{action_id}": {
@@ -537,6 +868,16 @@
             },
             "description": "Current status."
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid workload identity."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -546,9 +887,57 @@
               }
             },
             "description": "Unknown action (or not visible to this workload)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Status is unavailable; FuzeGate failed closed."
           }
         },
-        "summary": "Poll an action's execution and response-release status."
+        "summary": "Poll an action's execution and response-release status. The result is present only while the response is released and current release rules still permit it; every poll checks again. Polling never continues an action."
+      }
+    },
+    "/v1/tasks": {
+      "get": {
+        "operationId": "getAssignedTasks",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssignedTasks"
+                }
+              }
+            },
+            "description": "Assigned tasks."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid workload identity."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Task state is unavailable; FuzeGate failed closed."
+          }
+        },
+        "summary": "The tasks trusted infrastructure assigned to the caller's run, with their current lifecycle state. Read only; a task reference is a lookup hint and never authority. There is no agent route to activate, change or renew a task."
       }
     }
   },
@@ -557,5 +946,300 @@
       "workloadIdentity": []
     }
   ],
-  "x-fuzegate-implementation-status": "NOT_IMPLEMENTED: routes arrive in Phase 3 (support.read) and Phase 10 (full transaction). Sensitive dispatch is disabled."
+  "x-fuzegate-agent-error-codes": [
+    {
+      "category": "INVALID_REQUEST",
+      "code": "MALFORMED_JSON",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "INVALID_ENCODING",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "INVALID_UNICODE",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "DOCUMENT_TOO_LARGE",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "NESTING_TOO_DEEP",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "STRING_TOO_LONG",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "COLLECTION_TOO_LARGE",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "DUPLICATE_KEY",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "TRAILING_CONTENT",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "ROOT_NOT_OBJECT",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "NON_INTEGER_NUMBER",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "NUMBER_OUT_OF_RANGE",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "NULL_NOT_ALLOWED",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "UNKNOWN_FIELD",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "UNTRUSTED_AUTHORITY_FIELD",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "MISSING_FIELD",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "INVALID_TYPE",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "INVALID_VALUE",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "INVALID_IDENTIFIER",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "TEXT_NOT_NFC",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "FORBIDDEN_CHARACTER",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "DUPLICATE_SET_ITEM",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "UNSUPPORTED_SCHEMA_VERSION",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "UNSUPPORTED_ACTION",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "CONSTRAINT_VIOLATION",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "DIGEST_MISMATCH",
+      "status": 400
+    },
+    {
+      "category": "INVALID_REQUEST",
+      "code": "UNSUPPORTED_OPERATION",
+      "status": 400
+    },
+    {
+      "category": "UNAUTHENTICATED",
+      "code": "UNAUTHENTICATED",
+      "status": 401
+    },
+    {
+      "category": "TASK",
+      "code": "TASK_UNAVAILABLE",
+      "status": 403
+    },
+    {
+      "category": "TASK",
+      "code": "TASK_NOT_ACTIVE",
+      "status": 403
+    },
+    {
+      "category": "TASK",
+      "code": "TASK_ENVIRONMENT_MISMATCH",
+      "status": 403
+    },
+    {
+      "category": "TASK",
+      "code": "TASK_STATE_CHANGED",
+      "status": 403
+    },
+    {
+      "category": "TASK",
+      "code": "TASK_SCOPE_VIOLATION",
+      "status": 403
+    },
+    {
+      "category": "TASK",
+      "code": "TASK_LIMIT_EXCEEDED",
+      "status": 403
+    },
+    {
+      "category": "DENIED",
+      "code": "ACTION_DENIED",
+      "status": 403
+    },
+    {
+      "category": "DENIED",
+      "code": "ACTION_NOT_ENABLED",
+      "status": 403
+    },
+    {
+      "category": "DENIED",
+      "code": "APPROVAL_REQUIRED",
+      "status": 403
+    },
+    {
+      "category": "DENIED",
+      "code": "BUDGET_EXCEEDED",
+      "status": 403
+    },
+    {
+      "category": "DENIED",
+      "code": "PRECONDITION_FAILED",
+      "status": 403
+    },
+    {
+      "category": "DENIED",
+      "code": "TARGET_CHANGED",
+      "status": 403
+    },
+    {
+      "category": "DENIED",
+      "code": "UNSUPPORTED_ACTION",
+      "status": 403
+    },
+    {
+      "category": "DENIED",
+      "code": "TARGET_UNAVAILABLE",
+      "status": 403
+    },
+    {
+      "category": "DENIED",
+      "code": "RELEASE_DENIED",
+      "status": 403
+    },
+    {
+      "category": "NOT_FOUND",
+      "code": "NOT_FOUND",
+      "status": 404
+    },
+    {
+      "category": "NOT_FOUND",
+      "code": "RESOURCE_NOT_FOUND",
+      "status": 404
+    },
+    {
+      "category": "CONFLICT",
+      "code": "IDEMPOTENCY_CONFLICT",
+      "status": 409
+    },
+    {
+      "category": "RATE_LIMITED",
+      "code": "RATE_LIMITED",
+      "status": 429
+    },
+    {
+      "category": "UNAVAILABLE",
+      "code": "READ_FAILED",
+      "status": 502
+    },
+    {
+      "category": "UNAVAILABLE",
+      "code": "SERVICE_UNAVAILABLE",
+      "status": 503
+    },
+    {
+      "category": "UNAVAILABLE",
+      "code": "SERVICE_NOT_CONFIGURED",
+      "status": 503
+    },
+    {
+      "category": "UNAVAILABLE",
+      "code": "ACTION_UNAVAILABLE",
+      "status": 503
+    },
+    {
+      "category": "UNAVAILABLE",
+      "code": "TARGET_UNAVAILABLE",
+      "status": 503
+    },
+    {
+      "category": "UNAVAILABLE",
+      "code": "APPROVAL_UNAVAILABLE",
+      "status": 503
+    },
+    {
+      "category": "UNAVAILABLE",
+      "code": "POLICY_UNAVAILABLE",
+      "status": 503
+    },
+    {
+      "category": "UNAVAILABLE",
+      "code": "BUDGET_UNAVAILABLE",
+      "status": 503
+    },
+    {
+      "category": "UNAVAILABLE",
+      "code": "RELEASE_HELD",
+      "status": 503
+    },
+    {
+      "category": "UNAVAILABLE",
+      "code": "RELEASE_UNAVAILABLE",
+      "status": 503
+    }
+  ],
+  "x-fuzegate-implementation-status": "NOT_IMPLEMENTED for sensitive effects in running services: public dispatch is disabled, so refund.create and customer.reply are answered 403 ACTION_NOT_ENABLED (their transactions run only in private test harnesses). Implemented: support.read, action status polling and assigned-task status. model.generate is not a registered operation.",
+  "x-fuzegate-status-reason-codes": [
+    "APPROVAL_PENDING",
+    "ACTION_DENIED",
+    "ACTION_CANCELLED",
+    "NO_EFFECT",
+    "OUTCOME_UNKNOWN",
+    "RESPONSE_WITHHELD"
+  ]
 }

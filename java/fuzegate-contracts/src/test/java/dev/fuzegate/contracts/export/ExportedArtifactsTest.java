@@ -100,9 +100,16 @@ class ExportedArtifactsTest {
             ((JsonObject) schemas.get("ActionStatus").orElseThrow())
                 .get("properties")
                 .orElseThrow();
+    // Phase 10: a RELEASED response carries only the bounded result (reference and amount).
     assertThat(status.members().keySet())
         .containsExactlyInAnyOrder(
-            "schema_version", "action_id", "state", "release_status", "reason_code");
+            "schema_version", "action_id", "state", "release_status", "reason_code", "result");
+    JsonObject result =
+        (JsonObject)
+            ((JsonObject) schemas.get("RefundResult").orElseThrow())
+                .get("properties")
+                .orElseThrow();
+    assertThat(result.members().keySet()).containsExactlyInAnyOrder("refund_reference", "amount");
     assertThat(schemas.members().keySet())
         .doesNotContain("ApprovalGrant", "ApprovalEnvelope", "ExecutionEnvelope");
   }

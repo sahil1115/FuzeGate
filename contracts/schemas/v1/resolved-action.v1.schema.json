@@ -444,11 +444,13 @@
               "order.status",
               "order.items",
               "order.refundable_remaining",
-              "customer.display_name"
+              "customer.display_name",
+              "customer.display_name_ref",
+              "order.payment_instrument_ref"
             ],
             "type": "string"
           },
-          "maxItems": 6,
+          "maxItems": 8,
           "minItems": 1,
           "type": "array",
           "uniqueItems": true,

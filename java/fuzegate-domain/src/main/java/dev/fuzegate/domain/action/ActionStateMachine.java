@@ -60,7 +60,8 @@ public final class ActionStateMachine {
           t(
               AWAITING_APPROVAL,
               CANCELLED,
-              Set.of(BROKER, SUPERVISOR),
+              // Phase 7: the requester may withdraw a pending approval through the control plane.
+              Set.of(BROKER, SUPERVISOR, APPROVAL_SERVICE),
               Guard.NONE,
               ReservationEffect.NONE),
           t(READY, RESERVED, Set.of(BROKER), Guard.NONE, ReservationEffect.HOLD),

@@ -24,14 +24,21 @@
   <modules>
     <module>java/fuzegate-platform</module>
     <module>java/fuzegate-contracts</module>
+    <module>java/fuzegate-identity</module>
     <module>java/fuzegate-domain</module>
+    <module>java/fuzegate-verifier</module>
     <module>java/fuzegate-policy</module>
     <module>java/fuzegate-adapters</module>
     <module>java/fuzegate-migrations</module>
     <module>java/fuzegate-testing</module>
+    <module>java/fuzegate-evidence</module>
     <module>java/fuzegate-broker</module>
     <module>java/fuzegate-executor</module>
     <module>java/fuzegate-supervisor</module>
+    <module>java/fuzegate-control</module>
+    <module>java/fuzegate-provider</module>
+    <module>java/fuzegate-devtools</module>
+    <module>java/fuzegate-e2e</module>
   </modules>
 
   <properties>
@@ -43,6 +50,12 @@
     <google-java-format.version>1.36.1</google-java-format.version>
     <!-- Property-based testing; runs on the Boot-managed JUnit Platform 6.0.3 (verified Phase 2). -->
     <jqwik.version>1.10.1</jqwik.version>
+    <!-- JOSE/JWT verification and signing (vetted library; no custom cryptography). Latest release on
+         Maven Central, verified 2026-09-23 (Spring Security 7.1.1 uses 10.9.1). -->
+    <nimbus-jose-jwt.version>10.10</nimbus-jose-jwt.version>
+    <!-- Warnings fail the build. Only the opt-in mutation-testing profile relaxes this, so a mutant
+         that leaves a variable unused still compiles and its tests actually run. -->
+    <fuzegate.compiler.werror>-Werror</fuzegate.compiler.werror>
     <!-- Managed for Phase 4 only; not used by any module yet (ADR-0004). -->
     <cedar-java.version>4.10.0</cedar-java.version>
   </properties>
@@ -61,12 +74,27 @@
       </dependency>
       <dependency>
         <groupId>dev.fuzegate</groupId>
+        <artifactId>fuzegate-identity</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.fuzegate</groupId>
         <artifactId>fuzegate-domain</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
         <groupId>dev.fuzegate</groupId>
         <artifactId>fuzegate-policy</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.fuzegate</groupId>
+        <artifactId>fuzegate-verifier</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.fuzegate</groupId>
+        <artifactId>fuzegate-evidence</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
@@ -85,6 +113,41 @@
         <version>${project.version}</version>
       </dependency>
       <dependency>
+        <groupId>dev.fuzegate</groupId>
+        <artifactId>fuzegate-broker</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.fuzegate</groupId>
+        <artifactId>fuzegate-executor</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.fuzegate</groupId>
+        <artifactId>fuzegate-control</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.fuzegate</groupId>
+        <artifactId>fuzegate-provider</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.fuzegate</groupId>
+        <artifactId>fuzegate-supervisor</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.fuzegate</groupId>
+        <artifactId>fuzegate-devtools</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.nimbusds</groupId>
+        <artifactId>nimbus-jose-jwt</artifactId>
+        <version>${nimbus-jose-jwt.version}</version>
+      </dependency>
+      <dependency>
         <groupId>net.jqwik</groupId>
         <artifactId>jqwik</artifactId>
         <version>${jqwik.version}</version>
@@ -97,6 +160,45 @@
       </dependency>
     </dependencies>
   </dependencyManagement>
+
+  <profiles>
+    <!-- Used only by scripts/mutation_check.py. Never used for normal builds, CI or release. -->
+    <profile>
+      <id>mutation-testing</id>
+      <properties>
+        <fuzegate.compiler.werror>-Xlint:all,-processing</fuzegate.compiler.werror>
+      </properties>
+    </profile>
+    <!-- Opt-in, diagnostic only: coverage percentage is never proof of a security property.
+         JaCoCo 0.8.15 is the latest release on Maven Central (checked 2026-09-23). -->
+    <profile>
+      <id>coverage</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.jacoco</groupId>
+            <artifactId>jacoco-maven-plugin</artifactId>
+            <version>0.8.15</version>
+            <executions>
+              <execution>
+                <id>prepare-agent</id>
+                <goals>
+                  <goal>prepare-agent</goal>
+                </goals>
+              </execution>
+              <execution>
+                <id>report</id>
+                <phase>test</phase>
+                <goals>
+                  <goal>report</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 
   <build>
     <pluginManagement>
@@ -114,7 +216,7 @@
             <release>${java.version}</release>
             <compilerArgs>
               <arg>-Xlint:all,-processing</arg>
-              <arg>-Werror</arg>
+              <arg>${fuzegate.compiler.werror}</arg>
               <arg>-Xpkginfo:always</arg>
               <arg>-XDcompilePolicy=simple</arg>
               <arg>--should-stop=ifError=FLOW</arg>

@@ -12,12 +12,25 @@
 
   <artifactId>fuzegate-supervisor</artifactId>
   <name>FuzeGate :: Supervisor</name>
-  <description>Independent admin/kill supervisor with its own identity, port and DB role (kill path arrives in Phase 11).</description>
+  <description>Independent admin/kill supervisor (Phase 11): its own operator identity, listener, DB role and pool, kill generations and leases, revocation, workload containment actuators, quiescence and blast-radius reports.</description>
 
   <dependencies>
     <dependency>
       <groupId>dev.fuzegate</groupId>
       <artifactId>fuzegate-platform</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.fuzegate</groupId>
+      <artifactId>fuzegate-identity</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.fuzegate</groupId>
+      <artifactId>fuzegate-contracts</artifactId>
+    </dependency>
+    <!-- Phase 17: restore fencing verifies the witness state and the export like a customer. -->
+    <dependency>
+      <groupId>dev.fuzegate</groupId>
+      <artifactId>fuzegate-verifier</artifactId>
     </dependency>
 
     <dependency>
@@ -33,6 +46,10 @@
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
+        <configuration>
+          <!-- Keep the plain jar as the main artifact so fuzegate-e2e can depend on it. -->
+          <classifier>exec</classifier>
+        </configuration>
       </plugin>
     </plugins>
   </build>

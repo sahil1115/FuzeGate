@@ -6,6 +6,7 @@ import dev.fuzegate.contracts.SampleContracts;
 import dev.fuzegate.contracts.digest.Digest;
 import dev.fuzegate.contracts.model.BindingId;
 import dev.fuzegate.contracts.model.Environment;
+import dev.fuzegate.contracts.model.PrincipalId;
 import dev.fuzegate.contracts.model.RunId;
 import dev.fuzegate.contracts.model.TaskActor;
 import dev.fuzegate.contracts.model.TaskActorType;
@@ -46,6 +47,7 @@ class TaskReferenceResolverTest {
           SampleContracts.TENANT,
           SampleContracts.WORKLOAD,
           SampleContracts.RUN,
+          SampleContracts.INITIATOR,
           Environment.SANDBOX);
 
   private static TaskSnapshot snapshot(
@@ -167,6 +169,24 @@ class TaskReferenceResolverTest {
                 TaskLifecycleState.ACTIVE,
                 Environment.SANDBOX));
     assertThat(rejection(resolve(Optional.of(TASK_A), List.of(ASSIGNED_A), foreignTask)))
+        .isEqualTo(TaskRejection.TASK_NOT_ASSIGNED);
+  }
+
+  @Test
+  void aBindingForAnotherInitiatingUserConfersNothing() {
+    TaskBinding otherUser =
+        new TaskBinding(
+            new BindingId("bind-other-user"),
+            SampleContracts.TENANT,
+            TASK_A,
+            SampleContracts.WORKLOAD,
+            SampleContracts.RUN,
+            new PrincipalId("user-other"),
+            Environment.SANDBOX,
+            TaskActor.of(TaskActorType.TRUSTED_WORKFLOW, "wf-ticket-triage"),
+            NOW.minusSeconds(60),
+            Optional.empty());
+    assertThat(rejection(resolve(Optional.of(TASK_A), List.of(otherUser), STATE)))
         .isEqualTo(TaskRejection.TASK_NOT_ASSIGNED);
   }
 

@@ -24,4 +24,18 @@ public final class Digests {
     sha256.update(CanonicalJson.bytes(value));
     return new Digest("sha256:" + HexFormat.of().formatHex(sha256.digest()));
   }
+
+  /**
+   * The domain-separated bytes a signature covers: {@code tag || 0x0A || RFC8785(value)}. Signing
+   * these bytes rather than a digest keeps the signature domain explicit (ADR-0007).
+   */
+  public static byte[] signingInput(DigestDomain domain, JsonValue value) {
+    byte[] tag = domain.tag().getBytes(StandardCharsets.US_ASCII);
+    byte[] body = CanonicalJson.bytes(value);
+    byte[] input = new byte[tag.length + 1 + body.length];
+    System.arraycopy(tag, 0, input, 0, tag.length);
+    input[tag.length] = 0x0A;
+    System.arraycopy(body, 0, input, tag.length + 1, body.length);
+    return input;
+  }
 }

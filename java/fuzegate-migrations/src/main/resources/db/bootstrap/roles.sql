@@ -9,13 +9,18 @@
 --   fuzegate_broker     broker runtime role
 --   fuzegate_executor   executor runtime role
 --   fuzegate_supervisor supervisor (kill path) runtime role, separate pool and credentials
--- Further roles (evidence writer, control) are added by the phases that need them.
+--   fuzegate_control    control plane runtime role (approvals, task administration; Phase 7)
+--   fuzegate_evidence   evidence exporter: reads the journal, records signed checkpoints (Phase 14)
+--   fuzegate_privacy    reviewed evidence-payload erasure workflow (Phase 14)
+-- Further roles are added by the phases that need them. Re-running this file on an
+-- existing database adds roles that are missing, so it must be run before newer migrations.
 
 DO $$
 DECLARE
   role_name text;
 BEGIN
-  FOREACH role_name IN ARRAY ARRAY['fuzegate_migrator', 'fuzegate_broker', 'fuzegate_executor', 'fuzegate_supervisor'] LOOP
+  FOREACH role_name IN ARRAY ARRAY['fuzegate_migrator', 'fuzegate_broker', 'fuzegate_executor', 'fuzegate_supervisor', 'fuzegate_control',
+                                   'fuzegate_evidence', 'fuzegate_privacy'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
       EXECUTE format(
         'CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS',
@@ -29,10 +34,16 @@ DO $$
 BEGIN
   EXECUTE format('REVOKE ALL ON DATABASE %I FROM PUBLIC', current_database());
   EXECUTE format(
-    'GRANT CONNECT ON DATABASE %I TO fuzegate_migrator, fuzegate_broker, fuzegate_executor, fuzegate_supervisor',
+    'GRANT CONNECT ON DATABASE %I TO fuzegate_migrator, fuzegate_broker, fuzegate_executor, fuzegate_supervisor, fuzegate_control, fuzegate_evidence, fuzegate_privacy',
     current_database());
 END
 $$;
+
+-- The kill path's reserved database capacity (Phase 11, ADR-0016): the supervisor may use the
+-- connection slots PostgreSQL keeps back from ordinary roles (the server's reserved_connections
+-- setting), so exhausting the ordinary slots cannot lock it out. Granted with INHERIT because the
+-- roles are NOINHERIT by default.
+GRANT pg_use_reserved_connections TO fuzegate_supervisor WITH INHERIT TRUE;
 
 -- Nothing may be created in the public schema.
 REVOKE ALL ON SCHEMA public FROM PUBLIC;

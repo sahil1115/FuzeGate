@@ -108,7 +108,11 @@ public record ExecutionEnvelope(
   }
 
   public Digest digest() {
-    return Digests.of(DigestDomain.EXECUTION_ENVELOPE, toJson());
+    return Digests.of(
+        state.replyBinding().isPresent()
+            ? DigestDomain.REPLY_EXECUTION_ENVELOPE
+            : DigestDomain.EXECUTION_ENVELOPE,
+        toJson());
   }
 
   public static ExecutionEnvelope fromFields(Fields f) {

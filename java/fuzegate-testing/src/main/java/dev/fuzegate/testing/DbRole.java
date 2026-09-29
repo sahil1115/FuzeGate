@@ -5,7 +5,12 @@ public enum DbRole {
   MIGRATOR("fuzegate_migrator"),
   BROKER("fuzegate_broker"),
   EXECUTOR("fuzegate_executor"),
-  SUPERVISOR("fuzegate_supervisor");
+  SUPERVISOR("fuzegate_supervisor"),
+  CONTROL("fuzegate_control"),
+  /** Evidence exporter (Phase 14): reads the journal and records signed checkpoints. */
+  EVIDENCE("fuzegate_evidence"),
+  /** Reviewed evidence-payload erasure workflow (Phase 14). */
+  PRIVACY("fuzegate_privacy");
 
   private final String roleName;
 

@@ -1,8 +1,8 @@
 package dev.fuzegate.broker;
 
 import dev.fuzegate.platform.FuzegatePlatformConfiguration;
-import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.annotation.Import;
 
 /**
@@ -12,7 +12,12 @@ import org.springframework.context.annotation.Import;
 @Import(FuzegatePlatformConfiguration.class)
 public class BrokerApplication {
 
+  /** Configuration file base name, so several services can share one test JVM classpath. */
+  public static final String CONFIG_NAME = "fuzegate-broker";
+
   public static void main(String[] args) {
-    SpringApplication.run(BrokerApplication.class, args);
+    new SpringApplicationBuilder(BrokerApplication.class)
+        .properties("spring.config.name=" + CONFIG_NAME)
+        .run(args);
   }
 }

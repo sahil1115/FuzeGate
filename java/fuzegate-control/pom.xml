@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>dev.fuzegate</groupId>
+    <artifactId>fuzegate-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <relativePath>../../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>fuzegate-control</artifactId>
+  <name>FuzeGate :: Control</name>
+  <description>Trusted control plane (Phase 7): exact-action approvals with trusted previews, signed
+    single-use grants, human OIDC verification with MFA and freshness claims, and task creation,
+    activation and change review. It never dispatches an effect and never holds downstream
+    credentials.</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>dev.fuzegate</groupId>
+      <artifactId>fuzegate-platform</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.fuzegate</groupId>
+      <artifactId>fuzegate-identity</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.fuzegate</groupId>
+      <artifactId>fuzegate-domain</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>dev.fuzegate</groupId>
+      <artifactId>fuzegate-testing</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>net.jqwik</groupId>
+      <artifactId>jqwik</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>dev.fuzegate</groupId>
+      <artifactId>fuzegate-contracts</artifactId>
+      <version>${project.version}</version>
+      <type>test-jar</type>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>dev.fuzegate</groupId>
+      <artifactId>fuzegate-domain</artifactId>
+      <version>${project.version}</version>
+      <type>test-jar</type>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <finalName>${project.artifactId}</finalName>
+    <plugins>
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+        <configuration>
+          <!-- Keep the plain jar as the main artifact so fuzegate-e2e can depend on it. -->
+          <classifier>exec</classifier>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

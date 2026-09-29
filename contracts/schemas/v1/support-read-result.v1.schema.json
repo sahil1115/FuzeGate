@@ -1,0 +1,214 @@
+{
+  "$defs": {
+    "Money": {
+      "additionalProperties": false,
+      "description": "Integer minor units plus ISO 4217 currency; never fractional.",
+      "properties": {
+        "currency": {
+          "description": "ISO 4217 alphabetic code.",
+          "pattern": "^[A-Z]{3}$",
+          "type": "string",
+          "x-fuzegate-currency": "ISO 4217 code with defined minor units"
+        },
+        "minor_units": {
+          "description": "Amount in minor units (e.g. cents).",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "minor_units",
+        "currency"
+      ],
+      "type": "object"
+    },
+    "SupportReadData": {
+      "additionalProperties": false,
+      "description": "Sanitized support.read result (untrusted content).",
+      "properties": {
+        "content_label": {
+          "const": "UNTRUSTED_CONTENT",
+          "description": "Content provenance label.",
+          "type": "string"
+        },
+        "data_classes": {
+          "description": "Data classes.",
+          "items": {
+            "description": "Data class.",
+            "enum": [
+              "PUBLIC",
+              "INTERNAL",
+              "CUSTOMER_PII",
+              "SUPPORT_CONTENT",
+              "PAYMENT",
+              "SECRET",
+              "UNTRUSTED_CONTENT"
+            ],
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true,
+          "x-fuzegate-set": "order-insensitive; sorted when canonicalized"
+        },
+        "fields": {
+          "$ref": "#/$defs/SupportReadFields"
+        },
+        "resource_id": {
+          "description": "Resource id.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "resource_kind": {
+          "description": "Resource kind.",
+          "enum": [
+            "TICKET",
+            "ORDER"
+          ],
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "fuzegate.support-read-data.v1",
+          "description": "Result version.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "resource_kind",
+        "resource_id",
+        "content_label",
+        "data_classes",
+        "fields"
+      ],
+      "type": "object"
+    },
+    "SupportReadFields": {
+      "additionalProperties": false,
+      "description": "Requested fields; absent when not requested.",
+      "properties": {
+        "customer_display_name": {
+          "description": "Customer display name.",
+          "maxLength": 256,
+          "type": "string",
+          "x-fuzegate-text": "Must already be NFC; no C0/C1 controls except LF and TAB, bidi controls, U+200B, U+FEFF, U+2028 or U+2029. Never normalized by FuzeGate."
+        },
+        "customer_display_name_ref": {
+          "description": "Typed reference to the customer display name.",
+          "maxLength": 30,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,28}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "order_items": {
+          "description": "Order items.",
+          "items": {
+            "description": "Item.",
+            "maxLength": 256,
+            "type": "string",
+            "x-fuzegate-text": "Must already be NFC; no C0/C1 controls except LF and TAB, bidi controls, U+200B, U+FEFF, U+2028 or U+2029. Never normalized by FuzeGate."
+          },
+          "maxItems": 50,
+          "minItems": 0,
+          "type": "array"
+        },
+        "order_status": {
+          "description": "Order status.",
+          "maxLength": 64,
+          "type": "string",
+          "x-fuzegate-text": "Must already be NFC; no C0/C1 controls except LF and TAB, bidi controls, U+200B, U+FEFF, U+2028 or U+2029. Never normalized by FuzeGate."
+        },
+        "payment_instrument_ref": {
+          "description": "Typed reference to the order's payment instrument.",
+          "maxLength": 30,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,28}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "refundable_remaining": {
+          "$ref": "#/$defs/Money"
+        },
+        "ticket_messages": {
+          "description": "Messages.",
+          "items": {
+            "description": "Message.",
+            "maxLength": 4000,
+            "type": "string",
+            "x-fuzegate-text": "Must already be NFC; no C0/C1 controls except LF and TAB, bidi controls, U+200B, U+FEFF, U+2028 or U+2029. Never normalized by FuzeGate."
+          },
+          "maxItems": 50,
+          "minItems": 0,
+          "type": "array"
+        },
+        "ticket_summary": {
+          "description": "Ticket summary.",
+          "maxLength": 4000,
+          "type": "string",
+          "x-fuzegate-text": "Must already be NFC; no C0/C1 controls except LF and TAB, bidi controls, U+200B, U+FEFF, U+2028 or U+2029. Never normalized by FuzeGate."
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "SupportReadResult": {
+      "additionalProperties": false,
+      "description": "A served support.read; the result is untrusted content.",
+      "properties": {
+        "access_record_id": {
+          "description": "Access record of this read.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "request_id": {
+          "description": "Caller correlation id.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        },
+        "result": {
+          "$ref": "#/$defs/SupportReadData"
+        },
+        "schema_version": {
+          "const": "fuzegate.support-read-result.v1",
+          "description": "Contract version.",
+          "type": "string"
+        },
+        "task_id": {
+          "description": "Trusted task the read was authorized under.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        }
+      },
+      "required": [
+        "schema_version",
+        "request_id",
+        "access_record_id",
+        "task_id",
+        "result"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "urn:fuzegate:schema:support-read-result:v1",
+  "$ref": "#/$defs/SupportReadResult",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A served support.read; the result is untrusted content.",
+  "title": "SupportReadResult",
+  "x-fuzegate-canonicalization": "Digests use RFC 8785 JSON Canonicalization Scheme bytes prefixed by a domain-separation tag; see docs/contracts.md.",
+  "x-fuzegate-parse-limits": {
+    "max_bytes": 262144,
+    "max_collection_size": 256,
+    "max_depth": 12,
+    "max_string_code_points": 16384
+  },
+  "x-fuzegate-parsing": "Strict UTF-8 without BOM; duplicate member names (after escape decoding) rejected; null never accepted (optional members are omitted); integers only, within +/-(2^53-1); no unpaired surrogates or noncharacters; no trailing content."
+}

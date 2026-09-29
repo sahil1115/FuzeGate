@@ -1,0 +1,26 @@
+# Supervisor service. Datasource settings come from the environment (SPRING_DATASOURCE_URL,
+# SPRING_DATASOURCE_USERNAME=fuzegate_supervisor, SPRING_DATASOURCE_PASSWORD) and FUZEGATE_ENVIRONMENT
+# is required; there are deliberately no defaults for either.
+spring:
+  application:
+    name: fuzegate-supervisor
+  config:
+    import: classpath:fuzegate-platform.yaml
+
+server:
+  port: 8082
+  # The independent admin listener has its own bounded worker pool (ADR-0016); it shares no pool
+  # with the broker, which runs in another process.
+  tomcat:
+    threads:
+      max: 16
+      min-spare: 4
+    accept-count: 32
+
+spring.datasource.hikari:
+  # The supervisor's own pool, opened ahead of need, with a short wait: an exhausted ordinary pool
+  # elsewhere never delays it, and its role may use PostgreSQL's reserved connection slots.
+  pool-name: fuzegate-supervisor
+  maximum-pool-size: 6
+  minimum-idle: 3
+  connection-timeout: 2000

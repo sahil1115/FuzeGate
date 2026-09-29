@@ -37,7 +37,8 @@ management:
       probes:
         enabled: true
       show-details: never
-      show-components: always
+      # Status only: health shares the agent-facing port, so it must not list dependencies.
+      show-components: never
       group:
         liveness:
           include: livenessState

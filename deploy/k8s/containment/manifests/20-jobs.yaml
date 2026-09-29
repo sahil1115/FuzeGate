@@ -1,0 +1,74 @@
+# One-shot jobs in the trusted zone: schema migration (migration role), then DEV/CI-ONLY synthetic
+# task provisioning (fuzegate-devtools refuses to run unless FUZEGATE_ENVIRONMENT is DEV/CI and the
+# fixtures switch is explicitly true). Neither job exists in a production profile.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: fuzegate-migrate
+  namespace: fg-system
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app: fuzegate-migrate
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: migrate
+          image: ${IMAGE_JAVA}
+          imagePullPolicy: Never
+          args: ["migrations.jar"]
+          env:
+            - {name: FUZEGATE_MIGRATION_JDBC_URL, value: "jdbc:postgresql://fuzegate-postgres.fg-system.svc.cluster.local:5432/fuzegate"}
+            - {name: FUZEGATE_MIGRATION_USER, value: fuzegate_migrator}
+            - name: FUZEGATE_MIGRATION_PASSWORD
+              valueFrom: {secretKeyRef: {name: fg-db, key: migrator}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: fuzegate-dev-fixtures
+  namespace: fg-system
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app: fuzegate-devtools
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: provision
+          image: ${IMAGE_JAVA}
+          imagePullPolicy: Never
+          args: ["devtools.jar", "provision-dev-fixtures"]
+          env:
+            - {name: FUZEGATE_ENVIRONMENT, value: DEV}
+            - {name: FUZEGATE_DEV_SYNTHETIC_FIXTURES_ENABLED, value: "true"}
+            - {name: FUZEGATE_MIGRATION_JDBC_URL, value: "jdbc:postgresql://fuzegate-postgres.fg-system.svc.cluster.local:5432/fuzegate"}
+            - {name: FUZEGATE_MIGRATION_USER, value: fuzegate_migrator}
+            - name: FUZEGATE_MIGRATION_PASSWORD
+              valueFrom: {secretKeyRef: {name: fg-db, key: migrator}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}

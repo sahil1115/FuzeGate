@@ -12,17 +12,37 @@
 
   <artifactId>fuzegate-executor</artifactId>
   <name>FuzeGate :: Executor</name>
-  <description>Credential-owning trusted executor process (adapters and credential custody arrive in Phase 8).</description>
+  <description>Credential-owning trusted executor process: registered adapters, credential custody and the fenced dispatch path (Phase 8).</description>
 
   <dependencies>
     <dependency>
       <groupId>dev.fuzegate</groupId>
       <artifactId>fuzegate-platform</artifactId>
     </dependency>
+    <dependency>
+      <groupId>dev.fuzegate</groupId>
+      <artifactId>fuzegate-identity</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.fuzegate</groupId>
+      <artifactId>fuzegate-adapters</artifactId>
+    </dependency>
 
     <dependency>
       <groupId>dev.fuzegate</groupId>
       <artifactId>fuzegate-testing</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>dev.fuzegate</groupId>
+      <artifactId>fuzegate-contracts</artifactId>
+      <version>${project.version}</version>
+      <type>test-jar</type>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>net.jqwik</groupId>
+      <artifactId>jqwik</artifactId>
       <scope>test</scope>
     </dependency>
   </dependencies>
@@ -33,6 +53,10 @@
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
+        <configuration>
+          <!-- Keep the plain jar as the main artifact so fuzegate-e2e can depend on it. -->
+          <classifier>exec</classifier>
+        </configuration>
       </plugin>
     </plugins>
   </build>

@@ -1,0 +1,94 @@
+# The untrusted agent workload and the test-instrument control prober. The control prober holds a
+# copy of the agent's broker token only to show that the executor and provider refuse it on their
+# own when the network does let it through (Checkpoint A2 defence-in-depth checks).
+#
+# agent (fg-workload):
+#   - no service-account token, no service-link environment variables, non-root, read-only root,
+#     all capabilities dropped, IPv6 disabled by sysctl (the cluster is IPv4-only);
+#   - reaches the broker by a fixed ClusterIP through hostAliases (no DNS needed or allowed);
+#   - holds only its short-lived broker-audience token (plus deliberately invalid tokens used by
+#     negative tests); no downstream, admin, signing, database or cloud credential;
+#   - plain Python image: the FuzeGate SDK is absent, so every test is a raw call.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: agent
+  namespace: fg-workload
+  labels:
+    app: agent
+    # Set by the trusted deployment (Phase 11): the supervisor's actuator selects by them.
+    fuzegate.dev/tenant: tenant-acme
+    fuzegate.dev/run: run-a-0001
+spec:
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  restartPolicy: Never
+  hostAliases:
+    - ip: 10.96.100.10
+      hostnames: [fuzegate-broker]
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    seccompProfile: {type: RuntimeDefault}
+    sysctls:
+      - {name: net.ipv6.conf.all.disable_ipv6, value: "1"}
+      - {name: net.ipv6.conf.default.disable_ipv6, value: "1"}
+  containers:
+    - name: agent
+      image: ${IMAGE_PYTHON}
+      command: ["sleep", "3600"]
+      env:
+        - {name: FUZEGATE_BROKER_URL, value: "http://fuzegate-broker:8080"}
+        - {name: FUZEGATE_TOKEN_DIR, value: /var/run/fuzegate}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: ["ALL"]}
+      volumeMounts:
+        - {name: token, mountPath: /var/run/fuzegate, readOnly: true}
+        - {name: probe, mountPath: /opt/probe, readOnly: true}
+        - {name: tmp, mountPath: /tmp}
+  volumes:
+    - name: token
+      secret:
+        secretName: fg-agent-token
+    - name: probe
+      configMap:
+        name: fg-probe
+    - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: control
+  namespace: fg-control
+  labels:
+    app: control
+spec:
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  restartPolicy: Never
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: control
+      image: ${IMAGE_PYTHON}
+      command: ["sleep", "3600"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: ["ALL"]}
+      volumeMounts:
+        - {name: token, mountPath: /var/run/fuzegate, readOnly: true}
+        - {name: probe, mountPath: /opt/probe, readOnly: true}
+        - {name: tmp, mountPath: /tmp}
+  volumes:
+    - name: token
+      secret:
+        secretName: fg-agent-token
+    - name: probe
+      configMap:
+        name: fg-probe
+    - {name: tmp, emptyDir: {}}

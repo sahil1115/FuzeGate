@@ -148,6 +148,11 @@
         "policy": {
           "$ref": "#/$defs/PolicyRef"
         },
+        "reply_binding": {
+          "description": "Complete reply and run-label binding.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
         "resource_versions": {
           "description": "Target versions.",
           "items": {

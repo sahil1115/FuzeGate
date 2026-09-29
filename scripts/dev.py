@@ -36,6 +36,13 @@ MAVEN_IMAGE = (
     "@sha256:dd8e01b3be719853578c07b57ff8d9bbbbfe746f802226f05b19689420815221"
 )
 SERVICES = {"broker": 8080, "executor": 8081, "supervisor": 8082}
+# Playwright 1.63.0 on Ubuntu noble with Node 24.20.0, pinned by digest (ADR-0019, 2026-09-28).
+CONSOLE_IMAGE = (
+    "mcr.microsoft.com/playwright:v1.63.0-noble"
+    "@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27"
+)
+CONSOLE_DIR = ROOT / "typescript" / "console"
+CONSOLE_MODULES_VOLUME = "fuzegate-console-node-modules"
 SECRET_KEYS = (
     "FUZEGATE_DB_ADMIN_PASSWORD",
     "FUZEGATE_DB_MIGRATOR_PASSWORD",
@@ -148,6 +155,134 @@ def cmd_mvn(args: argparse.Namespace) -> None:
     maven(args.goals, args.java)
 
 
+def console(*command: str) -> None:
+    """Runs a command in the console directory inside the pinned Node/Playwright image.
+
+    node_modules lives in a Docker volume, so platform-specific binaries never mix with the host.
+    Install scripts of dependencies are never run.
+    """
+    run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--init",
+            "--ipc=host",
+            "-v",
+            f"{CONSOLE_DIR}:/console",
+            "-v",
+            f"{CONSOLE_MODULES_VOLUME}:/console/node_modules",
+            "-w",
+            "/console",
+            "-e",
+            "npm_config_ignore_scripts=true",
+            "-e",
+            "npm_config_fund=false",
+            "-e",
+            "npm_config_audit=false",
+            "-e",
+            "CI=1",
+            CONSOLE_IMAGE,
+            *command,
+        ]
+    )
+
+
+def cmd_console_install(_: argparse.Namespace) -> None:
+    lock = CONSOLE_DIR / "package-lock.json"
+    console("npm", "ci" if lock.exists() else "install")
+
+
+def cmd_console_check(_: argparse.Namespace) -> None:
+    # Lint, strict type check, component tests and a production build of the console.
+    console(
+        "sh",
+        "-c",
+        "npm run lint && npm run typecheck && npm test && npm run build",
+    )
+
+
+def cmd_console_e2e(args: argparse.Namespace) -> None:
+    console("npx", "playwright", "test", *args.extra)
+
+
+SDK_MODULES_VOLUME = "fuzegate-sdk-node-modules"
+
+
+def sdk(*command: str) -> None:
+    """Runs a command in typescript/sdk inside the pinned Node image (Phase 15, ADR-0021).
+
+    The repository is mounted so the SDK tests read the Java-exported contracts; node_modules lives
+    in its own Docker volume. Install scripts of dependencies are never run. No network is needed
+    after installation, and the SDK tests reach only their own loopback test servers.
+    """
+    run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--init",
+            "-v",
+            f"{ROOT}:/repo",
+            "-v",
+            f"{SDK_MODULES_VOLUME}:/repo/typescript/sdk/node_modules",
+            "-w",
+            "/repo/typescript/sdk",
+            "-e",
+            "npm_config_ignore_scripts=true",
+            "-e",
+            "npm_config_fund=false",
+            "-e",
+            "npm_config_audit=false",
+            "-e",
+            "CI=1",
+            CONSOLE_IMAGE,
+            *command,
+        ]
+    )
+
+
+def cmd_sdk_install(_: argparse.Namespace) -> None:
+    lock = ROOT / "typescript" / "sdk" / "package-lock.json"
+    sdk("npm", "ci" if lock.exists() else "install")
+
+
+def cmd_sdk_check(_: argparse.Namespace) -> None:
+    # TypeScript SDK: ESLint, strict tsc and Vitest (the Python SDK runs under test-unit).
+    sdk("sh", "-c", "npm run lint && npm run typecheck && npm test")
+
+
+VERIFIER_JAR = "java/fuzegate-verifier/target/fuzegate-verifier-0.1.0-SNAPSHOT-exec.jar"
+
+
+def cmd_evidence_verify(args: argparse.Namespace) -> None:
+    """Runs the customer evidence verifier (ADR-0020) with no network, in the pinned JDK image.
+
+    Paths are relative to the repository root. Build the jar first with
+    `dev.py mvn -- -pl java/fuzegate-verifier -am package -DskipTests`.
+    """
+    if not (ROOT / VERIFIER_JAR).exists():
+        raise CommandFailed(f"{VERIFIER_JAR} is missing; build it with -pl java/fuzegate-verifier")
+    run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "-v",
+            f"{ROOT}:/workspace:ro",
+            "-w",
+            "/workspace",
+            MAVEN_IMAGE,
+            "java",
+            "-jar",
+            VERIFIER_JAR,
+            *(args.extra[1:] if args.extra[:1] == ["--"] else args.extra),
+        ]
+    )
+
+
 # --------------------------------------------------------------------------- Python
 
 
@@ -181,7 +316,7 @@ def cmd_py_setup(_: argparse.Namespace) -> None:
 def py_lint() -> None:
     python = require_venv()
     # scripts/ lives outside python/, so point ruff at the shared config explicitly.
-    for target in (".", "../scripts"):
+    for target in (".", "../scripts", "../deploy/k8s/containment/probe"):
         run(
             [str(python), "-m", "ruff", "check", "--config", "pyproject.toml", target],
             cwd=PYTHON_DIR,
@@ -210,7 +345,7 @@ def cmd_lint(args: argparse.Namespace) -> None:
 
 def cmd_format(args: argparse.Namespace) -> None:
     maven(["spotless:apply"], args.java)
-    for target in (".", "../scripts"):
+    for target in (".", "../scripts", "../deploy/k8s/containment/probe"):
         run(
             [str(require_venv()), "-m", "ruff", "format", "--config", "pyproject.toml", target],
             cwd=PYTHON_DIR,
@@ -356,6 +491,8 @@ SECRET_PATTERNS = {
 }
 # Placeholders, ${...} interpolation and ALL_CAPS identifiers (env-var names) are not secrets.
 ALLOWED_ASSIGNED_VALUES = re.compile(r"^(__GENERATE_WITH_.*__|\$\{.*|[A-Z][A-Z0-9_]*)$")
+# Kubernetes `secretName:` names a Secret object (DNS-1123 name); it never holds a value.
+KUBERNETES_SECRET_REFERENCE = re.compile(r"^\s*secretName:\s*[a-z0-9]([-a-z0-9]*[a-z0-9])?\s*$")
 FORBIDDEN_FILES = re.compile(r"(^|/)\.env$|\.(pem|key|p12|pfx|jks)$")
 
 
@@ -368,6 +505,12 @@ def candidate_files() -> list[str]:
         check=True,
     )
     return [line for line in listing.stdout.splitlines() if line]
+
+
+def cmd_release(args: argparse.Namespace) -> None:
+    """Local release candidate / verification (Phase 17, ADR-0023): scripts/release.py."""
+    extra = args.extra[1:] if args.extra[:1] == ["--"] else args.extra
+    run([sys.executable, str(ROOT / "scripts" / "release.py"), args.release_command, *extra])
 
 
 def cmd_secret_scan(_: argparse.Namespace) -> None:
@@ -385,7 +528,10 @@ def cmd_secret_scan(_: argparse.Namespace) -> None:
                 match = pattern.search(line)
                 if not match:
                     continue
-                if name == "assigned-secret" and ALLOWED_ASSIGNED_VALUES.match(match.group(1)):
+                if name == "assigned-secret" and (
+                    ALLOWED_ASSIGNED_VALUES.match(match.group(1))
+                    or KUBERNETES_SECRET_REFERENCE.match(line)
+                ):
                     continue
                 findings.append(f"{relative}:{number}: possible {name} (value not shown)")
     if findings:
@@ -397,7 +543,32 @@ def cmd_secret_scan(_: argparse.Namespace) -> None:
 # --------------------------------------------------------------------------- CLI
 
 
+CONTAIN_COMMANDS = {
+    "contain-up": "up",
+    "contain-test": "test",
+    "contain-a2": "a2",
+    "contain-kill": "kill",
+    "contain-down": "down",
+}
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    args_list = list(sys.argv[1:] if argv is None else argv)
+    if args_list and args_list[0] in CONTAIN_COMMANDS:
+        # Pass every remaining option (e.g. --skip-build) straight to scripts/containment.py.
+        try:
+            run(
+                [
+                    sys.executable,
+                    str(ROOT / "scripts" / "containment.py"),
+                    CONTAIN_COMMANDS[args_list[0]],
+                    *args_list[1:],
+                ]
+            )
+        except CommandFailed as failure:
+            print(f"FAILED: {failure}", file=sys.stderr)
+            return 1
+        return 0
     parser = argparse.ArgumentParser(prog="dev.py", description=__doc__.splitlines()[0])
     parser.add_argument(
         "--java",
@@ -434,9 +605,39 @@ def main(argv: Sequence[str] | None = None) -> int:
         ("secret-scan", cmd_secret_scan, "scan tracked and unignored files for secrets"),
     ):
         sub.add_parser(name, help=text).set_defaults(func=func)
+    for name, func, text in (
+        ("console-install", cmd_console_install, "install pinned console dependencies (npm ci)"),
+        ("console-check", cmd_console_check, "console lint, typecheck, Vitest and build"),
+        ("sdk-install", cmd_sdk_install, "install pinned TypeScript SDK dev dependencies"),
+        ("sdk-check", cmd_sdk_check, "TypeScript SDK lint, typecheck and Vitest"),
+    ):
+        sub.add_parser(name, help=text).set_defaults(func=func)
+    p = sub.add_parser("console-e2e", help="console Playwright scenarios (Chromium)")
+    p.add_argument("extra", nargs=argparse.REMAINDER)
+    p.set_defaults(func=cmd_console_e2e)
+    p = sub.add_parser(
+        "evidence-verify", help="customer evidence verifier CLI, offline (Phase 14, ADR-0020)"
+    )
+    p.add_argument("extra", nargs=argparse.REMAINDER)
+    p.set_defaults(func=cmd_evidence_verify)
+    for name, command, text in (
+        ("release-candidate", "candidate", "write and sign a LOCAL release candidate (Phase 17)"),
+        ("release-verify", "verify", "verify a local release candidate's signatures and subjects"),
+    ):
+        p = sub.add_parser(name, help=text)
+        p.add_argument("extra", nargs=argparse.REMAINDER)
+        p.set_defaults(func=cmd_release, release_command=command)
     p = sub.add_parser("up", help="build and start the local stack, wait for readiness")
     p.add_argument("--timeout", type=int, default=240)
     p.set_defaults(func=cmd_up)
+    for name, text in (
+        ("contain-up", "ENV-CONTAIN: create the kind + Calico cluster and deploy [--skip-build]"),
+        ("contain-test", "ENV-CONTAIN: run in-pod containment probes and oracle checks"),
+        ("contain-a2", "ENV-CONTAIN: Checkpoint A2 foundation integration suite"),
+        ("contain-kill", "ENV-CONTAIN: Phase 11 independent kill path checks"),
+        ("contain-down", "ENV-CONTAIN: delete the cluster and fixture"),
+    ):
+        sub.add_parser(name, help=text)  # dispatched before parsing (see CONTAIN_COMMANDS)
     p = sub.add_parser("down", help="remove only this project's containers/networks/volumes/images")
     p.add_argument("--all", action="store_true", help=f"also remove the {M2_VOLUME} Maven cache")
     p.set_defaults(func=cmd_down)

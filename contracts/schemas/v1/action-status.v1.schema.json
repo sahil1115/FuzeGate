@@ -26,6 +26,9 @@
           ],
           "type": "string"
         },
+        "result": {
+          "$ref": "#/$defs/RefundResult"
+        },
         "schema_version": {
           "const": "fuzegate.action-status.v1",
           "description": "Contract version.",
@@ -57,6 +60,50 @@
         "action_id",
         "state",
         "release_status"
+      ],
+      "type": "object"
+    },
+    "Money": {
+      "additionalProperties": false,
+      "description": "Integer minor units plus ISO 4217 currency; never fractional.",
+      "properties": {
+        "currency": {
+          "description": "ISO 4217 alphabetic code.",
+          "pattern": "^[A-Z]{3}$",
+          "type": "string",
+          "x-fuzegate-currency": "ISO 4217 code with defined minor units"
+        },
+        "minor_units": {
+          "description": "Amount in minor units (e.g. cents).",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "minor_units",
+        "currency"
+      ],
+      "type": "object"
+    },
+    "RefundResult": {
+      "additionalProperties": false,
+      "description": "Released result of a refund.",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/Money"
+        },
+        "refund_reference": {
+          "description": "Provider refund reference.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+          "type": "string",
+          "x-fuzegate-identifier": "exact, case-sensitive ASCII; never normalized"
+        }
+      },
+      "required": [
+        "refund_reference",
+        "amount"
       ],
       "type": "object"
     }

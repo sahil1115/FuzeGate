@@ -1,0 +1,34 @@
+# Synthetic provider (TEST FIXTURE). Datasource (SPRING_DATASOURCE_URL/USERNAME=provider_app/
+# PASSWORD) and PROVIDER_EXECUTOR_KEY_SHA256 / PROVIDER_AUDIT_KEY_SHA256 come from the environment;
+# there are no defaults.
+spring:
+  application:
+    name: fuzegate-provider
+  main:
+    banner-mode: "off"
+  jmx:
+    enabled: false
+
+server:
+  port: 8090
+  error:
+    include-stacktrace: never
+    include-message: never
+    whitelabel:
+      enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+
+logging:
+  structured:
+    format:
+      console: ecs
