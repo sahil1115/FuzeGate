@@ -66,6 +66,39 @@ public final class TaskAssignments {
     return bindings;
   }
 
+  /**
+   * Whether the caller's authority to act held when observed, read in ONE statement (one snapshot).
+   * The workload must be ACTIVE and registered to this tenant, and the run ACTIVE for exactly this
+   * tenant and workload and inside its window: the registry conditions authentication checks (the
+   * token itself is not re-verified here). The tenant's kill state must be LIVE with a lease
+   * current at that very generation ({@code kill_lease_current}, the executor's own predicate), and
+   * no restore fence may be up ({@code recovery_status()} OPEN, the readiness probe's predicate). A
+   * missing kill state, workload, run, lease or fence row is not authority. A failed read throws,
+   * so it is never reported as authority. It is an observation at one moment, not a grant: a change
+   * committed after it is not seen, and every proposal is decided again by the action transaction.
+   */
+  public boolean currentAuthority(AuthenticatedRun run) {
+    Boolean current =
+        jdbc.queryForObject(
+            "select coalesce(("
+                + "select k.state = 'LIVE'"
+                + " and fuzegate.kill_lease_current(k.tenant_id, k.generation)"
+                + " and exists (select 1 from fuzegate.workloads wl where wl.workload_id = ?"
+                + " and wl.tenant_id = k.tenant_id and wl.status = 'ACTIVE')"
+                + " and exists (select 1 from fuzegate.runs r where r.run_id = ?"
+                + " and r.tenant_id = k.tenant_id and r.workload_id = ? and r.status = 'ACTIVE'"
+                + " and r.started_at <= clock_timestamp() and r.expires_at > clock_timestamp())"
+                + " and coalesce((select f.state = 'OPEN' from fuzegate.recovery_status() f),"
+                + " false)"
+                + " from fuzegate.kill_switches k where k.tenant_id = ?), false)",
+            Boolean.class,
+            run.workload().value(),
+            run.run().value(),
+            run.workload().value(),
+            run.tenant().value());
+    return Boolean.TRUE.equals(current);
+  }
+
   /** The task's current trusted state, only if it belongs to {@code tenant}. */
   public Optional<CurrentTask> current(TenantId tenant, TaskId task) {
     List<Map<String, Object>> rows =

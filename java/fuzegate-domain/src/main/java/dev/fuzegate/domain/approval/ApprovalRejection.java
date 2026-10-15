@@ -45,7 +45,12 @@ public enum ApprovalRejection {
   /** Task administration: an expansion is still inside its review delay. */
   NOT_YET_EFFECTIVE(409),
   /** Task administration: company policy does not permit the contract. */
-  POLICY_REFUSED(403);
+  POLICY_REFUSED(403),
+  /**
+   * Workflow instantiation: this idempotency key was already used by the same workflow for a
+   * different request. Nothing is created (D-G3-09).
+   */
+  IDEMPOTENCY_KEY_REUSED(409);
 
   private final int status;
 

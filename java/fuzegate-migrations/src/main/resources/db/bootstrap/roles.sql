@@ -12,6 +12,8 @@
 --   fuzegate_control    control plane runtime role (approvals, task administration; Phase 7)
 --   fuzegate_evidence   evidence exporter: reads the journal, records signed checkpoints (Phase 14)
 --   fuzegate_privacy    reviewed evidence-payload erasure workflow (Phase 14)
+--   fuzegate_tenant_provisioner trusted ENV-LOCAL tenant configuration writer (ADR-0025)
+--   fuzegate_tenant_attestor separate ENV-LOCAL custody/identity verifier (ADR-0025)
 -- Further roles are added by the phases that need them. Re-running this file on an
 -- existing database adds roles that are missing, so it must be run before newer migrations.
 
@@ -20,7 +22,8 @@ DECLARE
   role_name text;
 BEGIN
   FOREACH role_name IN ARRAY ARRAY['fuzegate_migrator', 'fuzegate_broker', 'fuzegate_executor', 'fuzegate_supervisor', 'fuzegate_control',
-                                   'fuzegate_evidence', 'fuzegate_privacy'] LOOP
+                                   'fuzegate_evidence', 'fuzegate_privacy',
+                                   'fuzegate_tenant_provisioner', 'fuzegate_tenant_attestor'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
       EXECUTE format(
         'CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS',
@@ -34,7 +37,7 @@ DO $$
 BEGIN
   EXECUTE format('REVOKE ALL ON DATABASE %I FROM PUBLIC', current_database());
   EXECUTE format(
-    'GRANT CONNECT ON DATABASE %I TO fuzegate_migrator, fuzegate_broker, fuzegate_executor, fuzegate_supervisor, fuzegate_control, fuzegate_evidence, fuzegate_privacy',
+    'GRANT CONNECT ON DATABASE %I TO fuzegate_migrator, fuzegate_broker, fuzegate_executor, fuzegate_supervisor, fuzegate_control, fuzegate_evidence, fuzegate_privacy, fuzegate_tenant_provisioner, fuzegate_tenant_attestor',
     current_database());
 END
 $$;

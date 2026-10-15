@@ -35,17 +35,31 @@ public final class PostgresFixture {
   public static final int RESERVED = 4;
 
   private static final String ADMIN_USER = "fuzegate_admin";
+
+  /**
+   * TEST-ONLY attachment (local demo, ADR-0021 note): {@code host:port} of a disposable PostgreSQL
+   * server the demo launcher started on a private network. Unset (the default), the fixture starts
+   * its own Testcontainers server exactly as before.
+   */
+  public static final String ATTACH_PROPERTY = "fuzegate.test.postgres.attach";
+
+  /** File holding the attached server's {@code fuzegate_admin} password (never logged). */
+  public static final String ATTACH_PASSWORD_FILE_PROPERTY =
+      "fuzegate.test.postgres.attach.admin-password-file";
+
   private static final int POSTGRES_PORT = 5432;
 
   private static PostgresFixture shared;
 
   private final PostgreSQLContainer container;
+  private final String host;
+  private final int port;
   private final String adminPassword;
   private final Map<DbRole, String> passwords;
 
   private PostgresFixture() {
     this.adminPassword = TestSecrets.randomSecret();
-    this.container =
+    PostgreSQLContainer started =
         new PostgreSQLContainer(DockerImageName.parse(IMAGE).asCompatibleSubstituteFor("postgres"))
             .withDatabaseName(DATABASE)
             .withUsername(ADMIN_USER)
@@ -53,13 +67,39 @@ public final class PostgresFixture {
             // Phase 11: slots kept back for the supervisor (pg_use_reserved_connections), as in
             // every deployment profile.
             .withCommand("postgres", "-c", "fsync=off", "-c", "reserved_connections=" + RESERVED);
-    this.container.start();
+    started.start();
+    this.container = started;
+    this.host = started.getHost();
+    this.port = started.getMappedPort(POSTGRES_PORT);
+    this.passwords = bootstrap();
+  }
 
+  /**
+   * TEST-ONLY: attaches to a launcher-started disposable server (the local demo). It must be empty:
+   * the same bootstrap roles and migrations are applied as for a Testcontainers server.
+   */
+  private PostgresFixture(String hostAndPort, java.nio.file.Path adminPasswordFile) {
+    int colon = hostAndPort.lastIndexOf(':');
+    if (colon <= 0) {
+      throw new IllegalArgumentException(ATTACH_PROPERTY + " must be host:port");
+    }
+    this.container = null;
+    this.host = hostAndPort.substring(0, colon);
+    this.port = Integer.parseInt(hostAndPort.substring(colon + 1));
+    try {
+      this.adminPassword = java.nio.file.Files.readString(adminPasswordFile).strip();
+    } catch (IOException e) {
+      throw new UncheckedIOException("attached server's admin password file unreadable", e);
+    }
+    this.passwords = bootstrap();
+  }
+
+  private Map<DbRole, String> bootstrap() {
     Map<DbRole, String> generated = new EnumMap<>(DbRole.class);
     for (DbRole role : DbRole.values()) {
       generated.put(role, TestSecrets.randomSecret());
     }
-    this.passwords = Collections.unmodifiableMap(generated);
+    Map<DbRole, String> rolePasswords = Collections.unmodifiableMap(generated);
 
     String rolesSql = classpathText("db/bootstrap/roles.sql");
     try (Connection admin = adminConnection(DATABASE);
@@ -67,7 +107,7 @@ public final class PostgresFixture {
       statement.execute(rolesSql);
       for (DbRole role : DbRole.values()) {
         statement.execute(
-            "ALTER ROLE " + role.roleName() + " PASSWORD '" + passwords.get(role) + "'");
+            "ALTER ROLE " + role.roleName() + " PASSWORD '" + rolePasswords.get(role) + "'");
       }
       statement.execute("CREATE DATABASE " + UNMIGRATED_DATABASE);
     } catch (SQLException e) {
@@ -81,24 +121,32 @@ public final class PostgresFixture {
     }
 
     MigrationRunner.migrate(
-        jdbcUrl(DATABASE), DbRole.MIGRATOR.roleName(), passwords.get(DbRole.MIGRATOR));
+        jdbcUrl(DATABASE), DbRole.MIGRATOR.roleName(), rolePasswords.get(DbRole.MIGRATOR));
+    return rolePasswords;
   }
 
-  /** Returns the JVM-wide fixture, starting and migrating it on first use. */
+  /**
+   * Returns the JVM-wide fixture, starting and migrating it on first use. Only when {@link
+   * #ATTACH_PROPERTY} is set does it attach to a launcher-started server instead.
+   */
   public static synchronized PostgresFixture shared() {
     if (shared == null) {
-      shared = new PostgresFixture();
+      String attach = System.getProperty(ATTACH_PROPERTY);
+      shared =
+          attach == null
+              ? new PostgresFixture()
+              : new PostgresFixture(
+                  attach,
+                  java.nio.file.Path.of(
+                      java.util.Objects.requireNonNull(
+                          System.getProperty(ATTACH_PASSWORD_FILE_PROPERTY),
+                          ATTACH_PASSWORD_FILE_PROPERTY)));
     }
     return shared;
   }
 
   public String jdbcUrl(String database) {
-    return "jdbc:postgresql://"
-        + container.getHost()
-        + ":"
-        + container.getMappedPort(POSTGRES_PORT)
-        + "/"
-        + database;
+    return "jdbc:postgresql://" + host + ":" + port + "/" + database;
   }
 
   public String password(DbRole role) {
@@ -176,6 +224,55 @@ public final class PostgresFixture {
     return name;
   }
 
+  /**
+   * TEST-ONLY (LUW-P2 R2): a disposable database whose schema stops at Flyway version {@code
+   * version} (for example "25"), with the same roles. {@link #upgrade} then applies the remaining
+   * migrations exactly as the migration job does. Used to test a real upgrade, never by a service.
+   */
+  public synchronized String databaseAtVersion(String name, String version) {
+    if (!name.matches("fuzegate_[a-z0-9_]{1,40}") || !version.matches("[0-9]{1,3}")) {
+      throw new IllegalArgumentException("test database name or version");
+    }
+    if (!extraDatabases.add(name)) {
+      throw new IllegalStateException("test database already exists: " + name);
+    }
+    try (Connection admin = adminConnection(DATABASE);
+        Statement statement = admin.createStatement()) {
+      statement.execute("CREATE DATABASE " + name);
+    } catch (SQLException e) {
+      throw new IllegalStateException("could not create a test database", e);
+    }
+    try (Connection admin = adminConnection(name);
+        Statement statement = admin.createStatement()) {
+      statement.execute(classpathText("db/bootstrap/roles.sql"));
+    } catch (SQLException e) {
+      throw new IllegalStateException("PostgreSQL bootstrap of a test database failed", e);
+    }
+    org.flywaydb.core.Flyway.configure()
+        .dataSource(jdbcUrl(name), DbRole.MIGRATOR.roleName(), passwords.get(DbRole.MIGRATOR))
+        .schemas("fuzegate")
+        .defaultSchema("fuzegate")
+        .createSchemas(false)
+        .locations("classpath:db/migration")
+        .validateMigrationNaming(true)
+        .validateOnMigrate(true)
+        .outOfOrder(false)
+        .cleanDisabled(true)
+        .target(version)
+        .load()
+        .migrate();
+    return name;
+  }
+
+  /**
+   * TEST-ONLY: the actual upgrade of a {@link #databaseAtVersion} database to the latest schema,
+   * through the same {@link MigrationRunner} the migration job uses. A refused migration throws.
+   */
+  public org.flywaydb.core.api.output.MigrateResult upgrade(String name) {
+    return MigrationRunner.migrate(
+        jdbcUrl(name), DbRole.MIGRATOR.roleName(), passwords.get(DbRole.MIGRATOR));
+  }
+
   /** Opens a connection as the given runtime or migration role. */
   public Connection connect(DbRole role, String database) throws SQLException {
     return DriverManager.getConnection(jdbcUrl(database), role.roleName(), passwords.get(role));
@@ -226,6 +323,9 @@ public final class PostgresFixture {
   }
 
   private void exec(String... command) {
+    if (container == null) {
+      throw new UnsupportedOperationException("backup and restore need a Testcontainers server");
+    }
     try {
       org.testcontainers.containers.Container.ExecResult result =
           container.execInContainer(command);

@@ -932,18 +932,63 @@ public final class TaskAdministration {
   /**
    * A result of workflow instantiation.
    *
-   * @param draft the draft (and DRAFT task, when complete)
-   * @param activated whether the task was activated within the automation bounds
+   * @param draft the draft (and DRAFT task, when complete) as created by the original request
+   * @param activated whether THIS call activated the task (always false for a replay)
+   * @param replayed whether this call returned an earlier instantiation for the same key
+   * @param activatedAtCreation whether the original instantiation activated the task (historical)
+   * @param currentLifecycleState the task's lifecycle state now, read in this transaction
    */
-  public record WorkflowResult(DraftResult draft, boolean activated) {}
+  public record WorkflowResult(
+      DraftResult draft,
+      boolean activated,
+      boolean replayed,
+      boolean activatedAtCreation,
+      Optional<TaskLifecycleState> currentLifecycleState) {}
+
+  /** Domain of the request digest that binds an idempotency key to one creation request. */
+  static final String INSTANTIATION_DIGEST_DOMAIN = "fuzegate.workflow-instantiation.v1";
 
   /**
-   * Instantiates a registered template for a trusted workflow. Inside the template's automation
-   * bounds the workflow activates the task itself; outside them the task stays DRAFT for an
-   * authorized human. A workflow can never activate anything outside the template.
+   * The digest binding a key to the complete validated creation request: the initiating principal
+   * and the canonical draft (template, version, operations, scope, ceilings and every parameter).
+   * Tenant and workflow are part of the key's scope, taken from the verified workflow token.
+   */
+  static String instantiationDigest(PrincipalId initiating, TaskDraftProposal draft) {
+    byte[] canonical =
+        CanonicalJson.bytes(
+            dev.fuzegate.contracts.json.JsonObject.builder()
+                .put("initiating_principal", initiating.value())
+                .put("draft", draft.toJson())
+                .build());
+    try {
+      java.security.MessageDigest sha = java.security.MessageDigest.getInstance("SHA-256");
+      sha.update(INSTANTIATION_DIGEST_DOMAIN.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+      sha.update((byte) 0);
+      return "sha256:" + java.util.HexFormat.of().formatHex(sha.digest(canonical));
+    } catch (java.security.NoSuchAlgorithmException e) {
+      throw new IllegalStateException("SHA-256 unavailable", e);
+    }
+  }
+
+  /**
+   * Instantiates a registered template for a trusted workflow, idempotently per (tenant, workflow,
+   * key) (D-G3-09). Inside the template's automation bounds the workflow activates the task itself;
+   * outside them the task stays DRAFT for an authorized human. A workflow can never activate
+   * anything outside the template.
+   *
+   * <p>The workflow's current authorization is checked first on every call, including retries.
+   * Calls with the same key are serialized by a transaction-scoped advisory lock (the primary key
+   * is the backstop). A retry with the same request returns the original result and the task's
+   * current state and writes nothing: it never reactivates, re-reviews or re-creates anything. The
+   * same key with a different request is refused. The idempotency record commits with the draft,
+   * task, review and lifecycle event, or not at all.
    */
   public WorkflowResult instantiate(
-      WorkflowCaller workflow, PrincipalId initiating, TaskDraftProposal draft) {
+      WorkflowCaller workflow,
+      String idempotencyKey,
+      PrincipalId initiating,
+      TaskDraftProposal draft) {
+    String digest = instantiationDigest(initiating, draft);
     return tx.run(
         c -> {
           if (Sql.count(
@@ -958,66 +1003,146 @@ public final class TaskAdministration {
               == 0) {
             throw new ControlRejectedException(ApprovalRejection.NOT_AUTHORIZED);
           }
-          DraftResult result =
-              createDraft(
+          Sql.rows(
+              c,
+              "select 1 from (select pg_advisory_xact_lock(hashtextextended(?, 0))) l",
+              "workflow-instantiation/"
+                  + workflow.tenant().value()
+                  + "/"
+                  + workflow.workflowId()
+                  + "/"
+                  + idempotencyKey);
+          Optional<Map<String, Object>> earlier =
+              Sql.row(
                   c,
-                  workflow.tenant(),
-                  initiating,
-                  new PrincipalId(workflow.workflowId()),
-                  TaskActor.of(TaskActorType.TRUSTED_WORKFLOW, workflow.workflowId()),
-                  draft,
-                  Optional.empty());
-          if (result.taskId().isEmpty()) {
-            return new WorkflowResult(result, false);
+                  "select request_digest, draft_id, draft_status, task_id, activated_at_creation"
+                      + " from fuzegate.workflow_instantiations where tenant_id = ?"
+                      + " and workflow_id = ? and idempotency_key = ?",
+                  workflow.tenant().value(),
+                  workflow.workflowId(),
+                  idempotencyKey);
+          if (earlier.isPresent()) {
+            return replay(c, workflow, earlier.get(), digest);
           }
-          TaskRecords.Current current =
-              TaskRecords.current(c, workflow.tenant(), result.taskId().get(), true);
-          TaskContract contract = current.contract();
-          TaskTemplate template = TaskRecords.templateOf(c, contract);
-          Instant now = Sql.now(c);
-          validate(c, contract, template, now);
-          if (!TemplateBounds.withinAutomation(contract, template)) {
-            return new WorkflowResult(result, false);
-          }
-          TaskImpact impact =
-              TaskImpact.of(
-                  Optional.empty(),
-                  contract,
-                  current.generation(),
-                  Optional.empty(),
-                  TaskReviewRequirement.activation(contract));
+          WorkflowResult created = createForWorkflow(c, workflow, initiating, draft);
           Sql.update(
               c,
-              "insert into fuzegate.task_reviews (review_id, tenant_id, task_id, subject,"
-                  + " contract_version, contract_digest, base_generation, impact_digest,"
-                  + " reviewer_type, reviewer_id, decision, mfa_assurance)"
-                  + " values (?, ?, ?, 'ACTIVATION', ?, ?, ?, ?, 'TRUSTED_WORKFLOW', ?,"
-                  + " 'APPROVE', 'NONE')",
-              "rev-" + UUID.randomUUID(),
+              "insert into fuzegate.workflow_instantiations (tenant_id, workflow_id,"
+                  + " idempotency_key, request_digest, draft_id, draft_status, task_id,"
+                  + " activated_at_creation) values (?, ?, ?, ?, ?, ?, ?, ?)",
               workflow.tenant().value(),
-              contract.taskId().value(),
-              contract.contractVersion(),
-              contract.contractDigest().value(),
-              current.generation(),
-              impact.digest().value(),
-              workflow.workflowId());
-          TaskLifecycle.require(
-              Optional.of(TaskLifecycleState.DRAFT),
-              TaskLifecycleState.ACTIVE,
-              TaskActorType.TRUSTED_WORKFLOW,
-              new TaskTransitionContext(true, true, false, false));
-          casState(c, contract.taskId().value(), current, TaskLifecycleState.ACTIVE);
-          TaskRecords.event(
-              c,
-              contract,
-              Optional.of(TaskLifecycleState.DRAFT),
-              TaskLifecycleState.ACTIVE,
-              current.generation(),
-              TaskActor.of(TaskActorType.TRUSTED_WORKFLOW, workflow.workflowId()),
-              "ACTIVATED_WITHIN_TEMPLATE",
-              now);
-          return new WorkflowResult(result, true);
+              workflow.workflowId(),
+              idempotencyKey,
+              digest,
+              created.draft().draftId(),
+              created.draft().status(),
+              created.draft().taskId().orElse(null),
+              created.activated());
+          return created;
         });
+  }
+
+  /** The original result for a repeated key, with the task's current state; writes nothing. */
+  private WorkflowResult replay(
+      Connection c, WorkflowCaller workflow, Map<String, Object> earlier, String digest)
+      throws SQLException {
+    if (!digest.equals(earlier.get("request_digest"))) {
+      throw new ControlRejectedException(ApprovalRejection.IDEMPOTENCY_KEY_REUSED);
+    }
+    String draftId = (String) earlier.get("draft_id");
+    Optional<String> taskId = Optional.ofNullable((String) earlier.get("task_id"));
+    List<String> clarifications = new ArrayList<>();
+    for (Map<String, Object> r :
+        Sql.rows(
+            c,
+            "select x.name from fuzegate.task_drafts d,"
+                + " unnest(d.clarifications) with ordinality as x(name, n)"
+                + " where d.draft_id = ? and d.tenant_id = ? order by x.n",
+            draftId,
+            workflow.tenant().value())) {
+      clarifications.add((String) r.get("name"));
+    }
+    Optional<TaskLifecycleState> current = Optional.empty();
+    if (taskId.isPresent()) {
+      current =
+          Sql.row(
+                  c,
+                  "select lifecycle_state from fuzegate.tasks where task_id = ? and tenant_id = ?",
+                  taskId.get(),
+                  workflow.tenant().value())
+              .map(r -> TaskLifecycleState.valueOf((String) r.get("lifecycle_state")));
+    }
+    return new WorkflowResult(
+        new DraftResult(draftId, (String) earlier.get("draft_status"), clarifications, taskId),
+        false,
+        true,
+        Boolean.TRUE.equals(earlier.get("activated_at_creation")),
+        current);
+  }
+
+  /** The unchanged creation path of a first instantiation (inside the caller's transaction). */
+  private WorkflowResult createForWorkflow(
+      Connection c, WorkflowCaller workflow, PrincipalId initiating, TaskDraftProposal draft)
+      throws SQLException {
+    DraftResult result =
+        createDraft(
+            c,
+            workflow.tenant(),
+            initiating,
+            new PrincipalId(workflow.workflowId()),
+            TaskActor.of(TaskActorType.TRUSTED_WORKFLOW, workflow.workflowId()),
+            draft,
+            Optional.empty());
+    if (result.taskId().isEmpty()) {
+      return new WorkflowResult(result, false, false, false, Optional.empty());
+    }
+    TaskRecords.Current current =
+        TaskRecords.current(c, workflow.tenant(), result.taskId().get(), true);
+    TaskContract contract = current.contract();
+    TaskTemplate template = TaskRecords.templateOf(c, contract);
+    Instant now = Sql.now(c);
+    validate(c, contract, template, now);
+    if (!TemplateBounds.withinAutomation(contract, template)) {
+      return new WorkflowResult(result, false, false, false, Optional.of(TaskLifecycleState.DRAFT));
+    }
+    TaskImpact impact =
+        TaskImpact.of(
+            Optional.empty(),
+            contract,
+            current.generation(),
+            Optional.empty(),
+            TaskReviewRequirement.activation(contract));
+    Sql.update(
+        c,
+        "insert into fuzegate.task_reviews (review_id, tenant_id, task_id, subject,"
+            + " contract_version, contract_digest, base_generation, impact_digest,"
+            + " reviewer_type, reviewer_id, decision, mfa_assurance)"
+            + " values (?, ?, ?, 'ACTIVATION', ?, ?, ?, ?, 'TRUSTED_WORKFLOW', ?,"
+            + " 'APPROVE', 'NONE')",
+        "rev-" + UUID.randomUUID(),
+        workflow.tenant().value(),
+        contract.taskId().value(),
+        contract.contractVersion(),
+        contract.contractDigest().value(),
+        current.generation(),
+        impact.digest().value(),
+        workflow.workflowId());
+    TaskLifecycle.require(
+        Optional.of(TaskLifecycleState.DRAFT),
+        TaskLifecycleState.ACTIVE,
+        TaskActorType.TRUSTED_WORKFLOW,
+        new TaskTransitionContext(true, true, false, false));
+    casState(c, contract.taskId().value(), current, TaskLifecycleState.ACTIVE);
+    TaskRecords.event(
+        c,
+        contract,
+        Optional.of(TaskLifecycleState.DRAFT),
+        TaskLifecycleState.ACTIVE,
+        current.generation(),
+        TaskActor.of(TaskActorType.TRUSTED_WORKFLOW, workflow.workflowId()),
+        "ACTIVATED_WITHIN_TEMPLATE",
+        now);
+    return new WorkflowResult(result, true, false, true, Optional.of(TaskLifecycleState.ACTIVE));
   }
 
   // ---------------------------------------------------------------------------------------------

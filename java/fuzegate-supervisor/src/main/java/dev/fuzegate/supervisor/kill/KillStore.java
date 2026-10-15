@@ -96,16 +96,80 @@ public final class KillStore {
         OffsetDateTime.ofInstant(latchedAt, ZoneOffset.UTC));
   }
 
+  /**
+   * The commit of a kill write failed or went unanswered: the kill may or may not be recorded. It
+   * is never treated as written; the kill stays latched and the (idempotent) write is repeated.
+   */
+  public static final class CommitUncertainException extends SQLException {
+    private static final long serialVersionUID = 1L;
+
+    CommitUncertainException(SQLException cause) {
+      super("kill write commit outcome unknown", cause.getSQLState(), cause);
+    }
+  }
+
+  /**
+   * Runs a kill function in an explicit transaction, so a failure before the commit (nothing
+   * recorded) is told apart from a failed or unanswered commit ({@link CommitUncertainException}).
+   */
   private Engaged engaged(String sql, Object... args) throws SQLException {
-    try (Connection c = dataSource.getConnection();
-        PreparedStatement s = c.prepareStatement(sql)) {
-      bind(s, args);
-      try (ResultSet r = s.executeQuery()) {
-        r.next();
-        long generation = r.getLong(2);
-        return new Engaged(
-            r.getString(1), r.wasNull() ? null : generation, r.getTimestamp(3).toInstant());
+    Connection c = dataSource.getConnection();
+    try {
+      c.setAutoCommit(false);
+      Engaged engaged;
+      try (PreparedStatement s = c.prepareStatement(sql)) {
+        bind(s, args);
+        try (ResultSet r = s.executeQuery()) {
+          r.next();
+          long generation = r.getLong(2);
+          engaged =
+              new Engaged(
+                  r.getString(1), r.wasNull() ? null : generation, r.getTimestamp(3).toInstant());
+        }
+      } catch (SQLException | RuntimeException e) {
+        try {
+          c.rollback();
+        } catch (SQLException ignored) {
+          // An uncommitted transaction never commits; the original failure is what matters.
+        }
+        throw e;
       }
+      try {
+        c.commit();
+      } catch (SQLException e) {
+        throw new CommitUncertainException(e);
+      }
+      return engaged;
+    } finally {
+      try {
+        c.close();
+      } catch (SQLException ignored) {
+        // The outcome is already decided; a failing close changes nothing about it.
+      }
+    }
+  }
+
+  /**
+   * Whether a human recovered the tenant after this tenant kill was recorded: the kill's own
+   * engagement event followed (later in the tenant's chain) by a recovery from that kill's
+   * generation or later. Empty when the database cannot be asked.
+   */
+  public Optional<Boolean> recoveredAfter(String killId) {
+    try (Connection c = dataSource.getConnection();
+        PreparedStatement s =
+            c.prepareStatement(
+                "select exists (select 1 from fuzegate.containment_events k"
+                    + " join fuzegate.containment_events r on r.tenant_id = k.tenant_id"
+                    + " and r.kind = 'KILL_RECOVERED' and r.seq > k.seq"
+                    + " and (r.detail->>'recovered_from_generation')::bigint >= k.kill_generation"
+                    + " where k.kill_id = ? and k.scope = 'TENANT'"
+                    + " and k.kind in ('KILL_ENGAGED', 'KILL_ALREADY_HALTED')) as recovered")) {
+      s.setString(1, killId);
+      try (ResultSet r = s.executeQuery()) {
+        return r.next() ? Optional.of(r.getBoolean("recovered")) : Optional.empty();
+      }
+    } catch (SQLException | RuntimeException e) {
+      return Optional.empty();
     }
   }
 

@@ -16,6 +16,7 @@ import java.util.Optional;
  * @param keyId signing key id
  * @param issuedAt issue time
  * @param expiresAt expiry
+ * @param notBefore not-before time, when the token carries one
  * @param stringClaims the FuzeGate-specific string claims ({@code fg_*}) that were present
  */
 public record VerifiedToken(
@@ -26,6 +27,7 @@ public record VerifiedToken(
     String keyId,
     Instant issuedAt,
     Instant expiresAt,
+    Optional<Instant> notBefore,
     Map<String, String> stringClaims) {
 
   public VerifiedToken {

@@ -323,6 +323,11 @@ class JdbcBudgetLedgerIT {
     String tenant = contract.tenant().value();
     String actionId = "act-bud-" + UUID.randomUUID();
     String callerKey = "idem-" + UUID.randomUUID();
+    // LUW-P2 (R1): every refund reservation claims its order and payment, so each synthetic action
+    // names its own. A recipient (CARD_X, ...) is passed separately and may still be shared.
+    String targetSuffix = UUID.randomUUID().toString().substring(0, 12);
+    String order = "order-bud-" + targetSuffix;
+    String payment = "pay-bud-" + targetSuffix;
     ResolvedAction action =
         new ResolvedAction(
             new ActionId(actionId),
@@ -339,11 +344,10 @@ class JdbcBudgetLedgerIT {
             new TaskBindingRef(
                 contract.taskId(), contract.contractVersion(), contract.contractDigest()),
             PAYMENTS,
-            new RefundCreateArguments(
-                new ResourceId("order-A-1"), usd(minor), RefundReason.DAMAGED),
+            new RefundCreateArguments(new ResourceId(order), usd(minor), RefundReason.DAMAGED),
             List.of(
-                new ResourceRef(ResourceKind.ORDER, new ResourceId("order-A-1")),
-                new ResourceRef(ResourceKind.PAYMENT, new ResourceId("pay-A-1"))),
+                new ResourceRef(ResourceKind.ORDER, new ResourceId(order)),
+                new ResourceRef(ResourceKind.PAYMENT, new ResourceId(payment))),
             Optional.of(
                 new ResolvedDestination(
                     new DestinationId("dest-synthetic-payments"),
@@ -1492,22 +1496,38 @@ class JdbcBudgetLedgerIT {
       String recipient,
       Long amountMinor)
       throws SQLException {
+    boolean refund = "refund.create".equals(operation);
     exec(
         broker,
         "insert into fuzegate.side_effect_ledger (action_id, reservation_id, tenant_id,"
             + " root_task_id, task_id, contract_version, run_id, principal_id, workload_id,"
-            + " operation, effect_class, capabilities, recipient_digest, amount_minor, currency,"
-            + " records, irreversible, status) select action_id, reservation_id, tenant_id,"
-            + " root_task_id, task_id, contract_version, run_id, principal_id, workload_id,"
-            + " ?, ?, ARRAY['SPEND_MONEY'], ?, ?, ?, 1, true, 'RESERVED'"
-            + " from fuzegate.reservations where reservation_id = ?",
+            + " operation, effect_class, capabilities, destination_id, recipient_digest,"
+            + " amount_minor, currency, records, irreversible, status) select action_id,"
+            + " reservation_id, tenant_id, root_task_id, task_id, contract_version, run_id,"
+            + " principal_id, workload_id, ?, ?, ARRAY['SPEND_MONEY'], ?, ?, ?, ?, 1, true,"
+            + " 'RESERVED' from fuzegate.reservations where reservation_id = ?",
         operation,
         effectClass,
+        refund ? RAW_DESTINATION : null,
         recipient,
         amountMinor,
         amountMinor == null ? null : "USD",
         reservation);
+    if (refund) {
+      // LUW-P2 (R1): a refund reservation commits only with its two target claims (V26).
+      String suffix = UUID.randomUUID().toString().substring(0, 12);
+      exec(
+          broker,
+          "select fuzegate.claim_refund_targets(r.reservation_id, r.action_id, r.tenant_id, ?, ?,"
+              + " ?) from fuzegate.reservations r where r.reservation_id = ?",
+          RAW_DESTINATION,
+          "order-raw-" + suffix,
+          "pay-raw-" + suffix,
+          reservation);
+    }
   }
+
+  private static final String RAW_DESTINATION = "dest-synthetic-payments";
 
   /** Raw broker SQL: one reservation line. */
   private static void rawLine(

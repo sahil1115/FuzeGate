@@ -61,6 +61,21 @@ public final class ServiceTokens {
       byte[] body,
       Instant now,
       String subject) {
+    VerifiedToken verified = verifyBound(verifier, token, body, now, subject);
+    if (!replayGuard.firstUse(verified.tokenId(), verified.expiresAt(), now)) {
+      throw new IdentityRejectedException(Rejection.REVOKED);
+    }
+    return verified;
+  }
+
+  /**
+   * Every check of {@link #verify(TokenVerifier, ReplayGuard, String, byte[], Instant, String)}
+   * except single use: the verifier's checks, subject and body binding. The caller must record
+   * single use itself (the control plane does so in its database, D-G3-01) before acting on the
+   * request.
+   */
+  public static VerifiedToken verifyBound(
+      TokenVerifier verifier, String token, byte[] body, Instant now, String subject) {
     VerifiedToken verified = verifier.verify(token, now);
     if (!subject.equals(verified.subject())) {
       throw new IdentityRejectedException(Rejection.UNKNOWN_SUBJECT);
@@ -71,9 +86,6 @@ public final class ServiceTokens {
         expected.getBytes(java.nio.charset.StandardCharsets.US_ASCII),
         presented.getBytes(java.nio.charset.StandardCharsets.US_ASCII))) {
       throw new IdentityRejectedException(Rejection.BINDING_MISMATCH);
-    }
-    if (!replayGuard.firstUse(verified.tokenId(), verified.expiresAt(), now)) {
-      throw new IdentityRejectedException(Rejection.REVOKED);
     }
     return verified;
   }

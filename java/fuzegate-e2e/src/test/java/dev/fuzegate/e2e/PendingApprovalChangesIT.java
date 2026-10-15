@@ -333,6 +333,24 @@ class PendingApprovalChangesIT {
     assertThat(refusal(h.dispatcher().dispatch(stolen.order())))
         .isIn(DispatchRefusal.GRANT_NOT_CURRENT, DispatchRefusal.GRANT_NOT_CLAIMED_BY_ATTEMPT);
     assertNoEffect(larger, orders.get(0));
+    // LUW-P2: the refused stolen-grant action still holds an unresolved reservation and therefore
+    // its order and payment claims, which (correctly) keep the genuine approved request for the
+    // same order from reserving. Its dispatch was refused before any fence or provider contact, so
+    // no effect is established (asserted above); resolve it through the real lifecycle,
+    // INTENT_COMMITTED to CANCELLED (NO_EFFECT_ESTABLISHED, RELEASE), then release its hold, which
+    // releases its claims with the reservation. The same-order scenario and every assertion stay.
+    String largerStateAtRefusal = h.actionState(larger.actionId());
+    h.worker.move(larger.actionId(), "CANCELLED");
+    assertThat(
+            h.worker.ledger.release(new dev.fuzegate.contracts.model.ActionId(larger.actionId())))
+        .isInstanceOf(dev.fuzegate.broker.budget.JdbcBudgetLedger.Applied.class);
+    assertThat(
+            h.world.single(
+                "select count(*) from fuzegate.refund_target_claims where action_id = ?"
+                    + " and released_at is null",
+                larger.actionId()))
+        .as("the released hold's claims were released with it")
+        .isZero();
     Ready genuine = h.ready(approved);
     assertThat(h.commit(genuine)).isEqualTo(new IntentCommitter.Committed(false));
     assertThat(h.dispatcher().dispatch(genuine.order()))
@@ -349,6 +367,8 @@ class PendingApprovalChangesIT {
         "amount_changed",
         Map.of(
             "action_state",
+            largerStateAtRefusal,
+            "action_state_after_no_effect_cancel",
             h.actionState(larger.actionId()),
             "provider_refunds_with_action_key",
             h.refunds(orders.get(0)).stream()

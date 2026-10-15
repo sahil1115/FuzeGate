@@ -315,6 +315,15 @@ final class TransactionHarness implements AutoCloseable {
     volatile boolean down;
     volatile boolean dispatchDown;
 
+    /**
+     * Local demo slice 2 (LUW-D6b): until this instant, reconciliation LOOKUPS only answer
+     * unavailable, as for an unreachable executor; resolution and dispatch are unaffected, and so
+     * are the provider's own records. It expires by itself. Default: no outage.
+     */
+    volatile Instant lookupUnavailableUntil = Instant.MIN;
+
+    final AtomicInteger lookupOutageRefusals = new AtomicInteger();
+
     /** Runs before each resolution with its 1-based number (a hook for interleavings). */
     volatile java.util.function.IntConsumer beforeResolve = n -> {};
 
@@ -343,6 +352,10 @@ final class TransactionHarness implements AutoCloseable {
     public Lookup lookup(RefundServices.LookupRequest request) {
       if (down) {
         return new Unavailable("EXECUTOR_UNAVAILABLE");
+      }
+      if (Instant.now().isBefore(lookupUnavailableUntil)) {
+        lookupOutageRefusals.incrementAndGet();
+        return new Unavailable("LOOKUP_OUTAGE_TEST_ONLY");
       }
       lookups.incrementAndGet();
       byte[] body = request.bytes();

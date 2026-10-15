@@ -45,6 +45,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Phase 17 restore fencing (ADR-0023) on real PostgreSQL: a real {@code pg_dump} backup and {@code
@@ -235,6 +237,139 @@ class RestoreFencingIT {
 
   // ------------------------------------------------------------------------------ tests
 
+  @Test
+  @Tag("AT-REC-08")
+  @Tag("FS-06")
+  void missingAuthorityEvidenceNeverMakesAKnownRestoreSafe() throws Exception {
+    t = new TransactionHarness("repair_missing_evidence");
+    RestoreRepairEvidence.record(t.h.world);
+    t.aliceActivates();
+    String order = order();
+    TaskContract task = t.task(List.of(order), Duration.ofDays(2), false);
+    Evidence ev = new Evidence("lost");
+    ev.export();
+    byte[] oldWitness = ev.state();
+    t.h.world.p.db.backup(t.h.world.database, "repair_missing");
+    KillPathIT.engage(t.h, "kill-lost", B2World.TENANT);
+    restore("repair_missing");
+    RestoreFence fence = fence();
+    long epoch =
+        fence.declare(
+            "op-repair",
+            "KNOWN_RESTORE",
+            RestoreFence.witnessedHeads(oldWitness, ev.trust),
+            Duration.ofSeconds(1));
+    assertThat(fence.status().journalState()).isEqualTo("CURRENT");
+    assertThatThrownBy(() -> RestoreFence.witnessedHeads(new byte[0], ev.trust))
+        .isInstanceOf(RuntimeException.class);
+    assertThat(
+            fence.continueJournal(
+                epoch, tmp.resolve("unavailable-export"), ev.trust, oldWitness, "op-repair"))
+        .startsWith("EXPORT_NOT_VERIFIED_");
+    assertThat(SdkWorld.map(fence.resetAuthority(epoch, "op-repair")).get("status"))
+        .isEqualTo("RESET");
+    assertThat(fence.lift(epoch, "op-repair")).isEqualTo("AUTHORITY_FRESHNESS_UNPROVEN");
+    assertThatThrownBy(() -> t.resume(task)).isInstanceOf(RuntimeException.class);
+    assertThat(t.providerRefunds(order)).isEmpty();
+    assertThat(fence.status().state()).isEqualTo("FENCED");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"TENANT_MIRRORED", "TENANT_UNMIRRORED", "RUN_UNMIRRORED"})
+  @Tag("AT-REC-06")
+  @Tag("INV-10")
+  void lostKillAuthorityCannotBeRecoveredByOrdinaryTaskResume(String scenario) throws Exception {
+    t = new TransactionHarness("repair_" + scenario.toLowerCase(java.util.Locale.ROOT));
+    RestoreRepairEvidence.record(t.h.world);
+    t.aliceActivates();
+    Evidence ev = new Evidence("kill");
+    String order = order();
+    TaskContract task = t.task(List.of(order), Duration.ofDays(2), false);
+    ev.export();
+    t.h.world.p.db.backup(t.h.world.database, "repair_kill");
+    try (Connection c = t.h.world.connect(DbRole.SUPERVISOR)) {
+      Map<String, Object> killed =
+          scenario.startsWith("RUN")
+              ? KillPathIT.row(
+                  c,
+                  "select * from fuzegate.engage_run_kill(?, ?, ?, 'op-repair', 'REPAIR_KILL', now())",
+                  "kill-repair",
+                  B2World.TENANT,
+                  DispatchHarness.RUN)
+              : KillPathIT.engage(t.h, "kill-repair", B2World.TENANT);
+      assertThat(killed.get("outcome")).isEqualTo("ENGAGED");
+      if (scenario.equals("TENANT_MIRRORED")) {
+        B2World.exec(c, "select fuzegate.mirror_containment_evidence(100)");
+        ev.export();
+      } else {
+        assertThat(
+                t.h.world.single(
+                    "select count(*) from fuzegate.containment_events where evidence_mirrored_at is null"))
+            .isPositive();
+      }
+    }
+    byte[] witnessed = ev.state();
+    restore("repair_kill");
+    // The restored rows actually lost the kill. They are not a freshness oracle.
+    assertThat(
+            t.h.world.query(
+                "select state, generation from fuzegate.kill_switches where tenant_id = ?",
+                B2World.TENANT))
+        .singleElement()
+        .satisfies(
+            row -> assertThat(row).containsEntry("state", "LIVE").containsEntry("generation", 0L));
+    assertThat(
+            t.h.world.query(
+                "select status from fuzegate.runs where run_id = ?", DispatchHarness.RUN))
+        .singleElement()
+        .satisfies(row -> assertThat(row.get("status")).isEqualTo("ACTIVE"));
+    RestoreFence fence = fence();
+    var heads = RestoreFence.witnessedHeads(witnessed, ev.trust);
+    long epoch = fence.declare("op-repair", "KNOWN_RESTORE", heads, Duration.ofSeconds(1));
+    if (fence.position(heads) != RestoreFence.Position.CURRENT) {
+      assertThat(fence.continueJournal(epoch, ev.sink.root(), ev.trust, witnessed, "op-repair"))
+          .isEqualTo("CONTINUED");
+    }
+    assertThat(SdkWorld.map(fence.resetAuthority(epoch, "op-repair")).get("status"))
+        .isEqualTo("RESET");
+    String lift = fence.lift(epoch, "op-repair");
+    boolean resumed;
+    try {
+      t.resume(task);
+      resumed = true;
+    } catch (RuntimeException denied) {
+      resumed = false;
+    }
+    t.h.renewLeases();
+    if (resumed) {
+      succeeded(task, order, 1_000);
+    }
+    t.h.world.evidence(
+        "restore-kill-authority",
+        Map.of(
+            "scenario",
+            scenario,
+            "lift",
+            lift,
+            "resumed",
+            resumed,
+            "kill",
+            t.h.world.query("select * from fuzegate.kill_switches"),
+            "leases",
+            t.h.world.query("select * from fuzegate.kill_leases"),
+            "provider",
+            t.providerRefunds(order)));
+    assertThat(lift).isEqualTo("AUTHORITY_FRESHNESS_UNPROVEN");
+    assertThat(resumed).isFalse();
+    assertThat(lifecycle(task)).isEqualTo("PAUSED");
+    assertThat(fence.status().state()).isEqualTo("FENCED");
+    assertThat(t.h.world.single("select count(*) from fuzegate.reservations")).isZero();
+    assertThat(t.h.world.single("select count(*) from fuzegate.actions where state = 'UNKNOWN'"))
+        .isZero();
+    assertThat(t.executor.dispatches.get()).isZero();
+    assertThat(t.providerRefunds(order)).isEmpty();
+  }
+
   /**
    * The restored database is behind the witnessed head, so the fence goes up: the restored,
    * approved action's grant cannot be claimed and no new work is recorded. Recovery continues the
@@ -243,10 +378,9 @@ class RestoreFencingIT {
    * grants, and holds every action that may have had an effect; the provider's own records resolve
    * the holds (the approved action and the refund made entirely after the backup are confirmed, not
    * sent again), and the restored UNKNOWN outcome is not cleared: the ordinary reconciler settles
-   * it. Only then does the fence lift. The task resumes only through the ordinary human review; the
-   * budget is not reset (a refund the restored ledger would have allowed is denied), an allowed
-   * refund within the true remaining budget succeeds once, and the continued chain still verifies
-   * to the witnessed head.
+   * it. V18 retains the fence because current kill/policy authority is still unproven. Ordinary
+   * human resume is refused, the budget is not reset, and the continued chain still verifies to the
+   * witnessed head. Legitimate reopening remains explicitly BLOCKED.
    */
   @Test
   @Tag("AT-REC-02")
@@ -256,6 +390,7 @@ class RestoreFencingIT {
   void aRestoredDatabaseIsFencedCannotReviveAuthorityAndRecoversFromExportAndProvider()
       throws Exception {
     t = new TransactionHarness("p17_restore");
+    RestoreRepairEvidence.record(t.h.world);
     t.aliceActivates();
     Evidence ev = new Evidence("a");
     List<String> o = new ArrayList<>();
@@ -378,7 +513,7 @@ class RestoreFencingIT {
     t.settlement.settleDue(10); // the ledger step moves the UNKNOWN hold to its UNKNOWN form
     assertThat(t.reconciler.reconcile(a5)).isEqualTo(Reconciler.Result.RECONCILED_SUCCEEDED);
     assertThat(fence.status().openHolds()).isZero();
-    assertThat(fence.lift(epoch, "op-p17")).isEqualTo("LIFTED");
+    assertThat(fence.lift(epoch, "op-p17")).isEqualTo("AUTHORITY_FRESHNESS_UNPROVEN");
     assertThat(t.executor.dispatches.get()).as("recovery sent nothing").isEqualTo(dispatches);
     assertThat(List.of(refunds(o.get(0)), refunds(o.get(1)), refunds(o.get(2)), refunds(o.get(4))))
         .containsOnly(1L);
@@ -395,24 +530,20 @@ class RestoreFencingIT {
             t1.taskId().value());
     assertThat(charged).as("3 000 + 2 000 + 4 000 + 4 000: nothing given back").isEqualTo(13_000);
 
-    // Fresh authority: only the ordinary human review resumes the task, at a new generation.
-    t.resume(t1);
-    assertThat(lifecycle(t1)).isEqualTo("ACTIVE");
-    t.h.renewLeases();
-    ActionId a4 = succeeded(t1, o.get(5), 4_900);
-    assertThat(refunds(o.get(5))).isEqualTo(1);
-    // The restored ledger (12 900 with this one) would allow it; the true one (20 900) does not.
-    ActionId a6 = approved(t1, o.get(3), 3_000);
-    t.transaction.advance(a6);
-    assertThat(t.state(a6)).isEqualTo("DENIED");
-    assertThat(
-            t.h.world.query(
-                "select reason_code from fuzegate.action_state_history"
-                    + " where action_id = ? and to_state = 'DENIED'",
-                a6.value()))
-        .singleElement()
-        .satisfies(r -> assertThat((String) r.get("reason_code")).contains("TASK_LIMIT_EXCEEDED"));
+    // V18: reconciliation is not proof of current kill or policy authority. Even an ordinary
+    // authorized human resume cannot bypass the retained fence. The historical V17 liveness
+    // expectation is deliberately withdrawn, not substituted with fabricated freshness evidence.
+    assertThatThrownBy(() -> t.resume(t1)).isInstanceOf(RuntimeException.class);
+    assertThat(lifecycle(t1)).isEqualTo("PAUSED");
+    assertThat(fence.status().state()).isEqualTo("FENCED");
+    assertThat(refunds(o.get(5))).isZero();
     assertThat(refunds(o.get(3))).isZero();
+    assertThat(
+            t.h.world.single(
+                "select reserved_amount + consumed_amount from fuzegate.budget_accounts"
+                    + " where dimension = 'TASK' and dim_key = ? and unit = 'MONEY_MINOR_UNITS'",
+                t1.taskId().value()))
+        .isEqualTo(charged);
     // The pre-restore action never runs again.
     try {
       t.transaction.advance(a1);
@@ -429,8 +560,7 @@ class RestoreFencingIT {
     summary.put("reset", reset);
     summary.put("pass", pass.toString());
     summary.put("charged_task_money", charged);
-    summary.put(
-        "actions", List.of(a0.value(), a1.value(), a2.value(), a4.value(), a5.value(), a7.value()));
+    summary.put("actions", List.of(a0.value(), a1.value(), a2.value(), a5.value(), a7.value()));
     t.h.world.evidence("p17-restore-fencing", summary);
   }
 
@@ -446,6 +576,7 @@ class RestoreFencingIT {
   void recoveryFailsClosedWithoutVerifiedEvidenceProviderAnswersOrExplainedEffects()
       throws Exception {
     t = new TransactionHarness("p17_restore_closed");
+    RestoreRepairEvidence.record(t.h.world);
     t.aliceActivates();
     Evidence ev = new Evidence("b");
     List<String> o = List.of(order(), order());
@@ -531,6 +662,7 @@ class RestoreFencingIT {
   @Tag("AT-REC-04")
   void aDivergedJournalKeepsTheFenceUpUntilAHumanDecides() throws Exception {
     t = new TransactionHarness("p17_restore_fork");
+    RestoreRepairEvidence.record(t.h.world);
     t.aliceActivates();
     Evidence ev = new Evidence("c");
     List<String> o = List.of(order(), order());

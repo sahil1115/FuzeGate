@@ -25,6 +25,7 @@ import dev.fuzegate.supervisor.kill.KillLatch;
 import dev.fuzegate.supervisor.kill.KillStore;
 import dev.fuzegate.supervisor.kill.Quiescence;
 import dev.fuzegate.testing.DbRole;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -54,10 +55,19 @@ final class ContainmentRig implements AutoCloseable {
     volatile boolean running = true;
     volatile boolean cut;
     volatile boolean reachable = true;
+    // Independent failure of the stop step only (cut and stop are observed separately).
+    volatile boolean stopReachable = true;
+    // Injected exceptions, per operation (the call is recorded before it throws).
+    volatile boolean cutThrows;
+    volatile boolean stopThrows;
+    volatile boolean observeThrows;
 
     @Override
     public Result cutEgress(Scope scope) {
       calls.add("cut " + scope);
+      if (cutThrows) {
+        throw new IllegalStateException("injected cut failure");
+      }
       if (!reachable) {
         return new Result(Status.UNREACHABLE, 0, "API_UNREACHABLE");
       }
@@ -68,7 +78,10 @@ final class ContainmentRig implements AutoCloseable {
     @Override
     public Result stopWorkload(Scope scope) {
       calls.add("stop " + scope);
-      if (!reachable) {
+      if (stopThrows) {
+        throw new IllegalStateException("injected stop failure");
+      }
+      if (!reachable || !stopReachable) {
         return new Result(Status.UNREACHABLE, 0, "API_UNREACHABLE");
       }
       running = false;
@@ -84,6 +97,9 @@ final class ContainmentRig implements AutoCloseable {
 
     @Override
     public Observation observe(Scope scope) {
+      if (observeThrows) {
+        throw new IllegalStateException("injected observation failure");
+      }
       if (!reachable) {
         return new Observation(
             Quiescence.RuntimeState.UNREACHABLE, Quiescence.Egress.UNREACHABLE, -1);
@@ -94,7 +110,9 @@ final class ContainmentRig implements AutoCloseable {
               cut ? Quiescence.Egress.CUT_CONFIRMED : Quiescence.Egress.NOT_CUT,
               1)
           : new Observation(
-              Quiescence.RuntimeState.CONFIRMED_STOPPED, Quiescence.Egress.CUT_CONFIRMED, 0);
+              Quiescence.RuntimeState.CONFIRMED_STOPPED,
+              cut ? Quiescence.Egress.CUT_CONFIRMED : Quiescence.Egress.NOT_CUT,
+              0);
     }
   }
 
@@ -104,16 +122,32 @@ final class ContainmentRig implements AutoCloseable {
   final ContainmentGateway gateway;
   final RotatingCredentialProvider credentials;
   final KillStore store;
-  final KillLatch latch = new KillLatch(Optional.empty());
+  final KillLatch latch;
   final KillCoordinator coordinator;
-  final ExecutorService workers = Executors.newFixedThreadPool(2);
+  final ExecutorService workers;
 
   ContainmentRig(DispatchHarness h) {
     this(h, h.world.dataSource(DbRole.SUPERVISOR));
   }
 
   ContainmentRig(DispatchHarness h, DataSource supervisorData) {
+    this(h, supervisorData, Optional.empty());
+  }
+
+  /** A rig whose latch is kept in {@code latchDirectory} (a real local file), when present. */
+  ContainmentRig(DispatchHarness h, DataSource supervisorData, Optional<Path> latchDirectory) {
+    this(h, supervisorData, latchDirectory, Executors.newFixedThreadPool(2));
+  }
+
+  /** A rig whose containment runs on {@code workers} (a test may make it refuse work). */
+  ContainmentRig(
+      DispatchHarness h,
+      DataSource supervisorData,
+      Optional<Path> latchDirectory,
+      ExecutorService workers) {
     this.h = h;
+    this.workers = workers;
+    this.latch = new KillLatch(latchDirectory);
     ECKey key = SigningKeys.generate("sup-p11-k1");
     this.supervisorIssuer = new TokenIssuer(key, SUPERVISOR_ISSUER);
     this.credentials = new RotatingCredentialProvider(h.credentials(h.credentialFile));

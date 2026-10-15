@@ -41,9 +41,31 @@ public final class WorkflowTokens {
         now);
   }
 
+  /**
+   * A workflow token that passed every check except single use.
+   *
+   * @param workflow the verified caller
+   * @param token the verified token, for a caller that records single use itself
+   */
+  public record Bound(Workflow workflow, VerifiedToken token) {}
+
   /** Verifies a workflow token for this exact body; throws on any failure or reuse. */
   public static Workflow verify(
       TokenVerifier verifier, ReplayGuard replayGuard, String token, byte[] body, Instant now) {
+    Bound bound = verifyBound(verifier, token, body, now);
+    VerifiedToken verified = bound.token();
+    if (!replayGuard.firstUse(verified.tokenId(), verified.expiresAt(), now)) {
+      throw new IdentityRejectedException(Rejection.REVOKED);
+    }
+    return bound.workflow();
+  }
+
+  /**
+   * Every check of {@link #verify} except single use: signature, issuer, audience, type, lifetime,
+   * subject, tenant claim and body binding. The caller must record single use itself (the control
+   * plane does so in its database, D-G3-01) before acting on the request.
+   */
+  public static Bound verifyBound(TokenVerifier verifier, String token, byte[] body, Instant now) {
     VerifiedToken verified = verifier.verify(token, now);
     String expected = ServiceTokens.bodyDigest(body);
     String presented = verified.requiredClaim(CLAIM_BODY);
@@ -53,9 +75,6 @@ public final class WorkflowTokens {
       throw new IdentityRejectedException(Rejection.BINDING_MISMATCH);
     }
     String tenant = verified.requiredClaim(CLAIM_TENANT);
-    if (!replayGuard.firstUse(verified.tokenId(), verified.expiresAt(), now)) {
-      throw new IdentityRejectedException(Rejection.REVOKED);
-    }
-    return new Workflow(verified.subject(), tenant);
+    return new Bound(new Workflow(verified.subject(), tenant), verified);
   }
 }

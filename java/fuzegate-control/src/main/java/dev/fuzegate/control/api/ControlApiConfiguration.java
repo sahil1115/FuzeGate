@@ -4,9 +4,9 @@ import dev.fuzegate.control.approval.ApprovalService;
 import dev.fuzegate.control.approval.GrantIssuer;
 import dev.fuzegate.control.human.OidcSettings;
 import dev.fuzegate.control.human.OidcVerifier;
+import dev.fuzegate.control.store.TokenConsumption;
 import dev.fuzegate.control.store.Transactions;
 import dev.fuzegate.control.task.TaskAdministration;
-import dev.fuzegate.identity.ReplayGuard;
 import dev.fuzegate.identity.ServiceTokens;
 import dev.fuzegate.identity.TokenProfile;
 import dev.fuzegate.identity.TokenVerifier;
@@ -42,6 +42,9 @@ import org.springframework.context.annotation.Configuration;
 class ControlApiConfiguration {
 
   private static final Logger LOG = LoggerFactory.getLogger(ControlApiConfiguration.class);
+
+  /** Consumption records deleted per purge run, at most (D-G3-01). */
+  static final int TOKEN_PURGE_BATCH = 1_000;
 
   @Bean
   Clock controlClock() {
@@ -91,6 +94,7 @@ class ControlApiConfiguration {
                 tx,
                 approvals,
                 tasks,
+                new TokenConsumption(dataSource),
                 workflows(properties),
                 brokers(properties))));
   }
@@ -129,8 +133,7 @@ class ControlApiConfiguration {
             new TokenVerifier(
                 TokenProfile.controlWorkflow(p.workflowIssuer()),
                 TrustRoot.load(Path.of(p.workflowTrustRootFile())),
-                WorkflowTokens.CLAIMS),
-            new ReplayGuard(10_000, TokenProfile.DEFAULT_CLOCK_SKEW)));
+                WorkflowTokens.CLAIMS)));
   }
 
   private static Optional<ControlApi.Brokers> brokers(ControlProperties p) {
@@ -147,8 +150,7 @@ class ControlApiConfiguration {
             new TokenVerifier(
                 TokenProfile.controlService(p.brokerServiceIssuer()),
                 TrustRoot.load(Path.of(p.brokerServiceTrustRootFile())),
-                ServiceTokens.CLAIMS),
-            new ReplayGuard(10_000, TokenProfile.DEFAULT_CLOCK_SKEW)));
+                ServiceTokens.CLAIMS)));
   }
 
   /**
@@ -187,6 +189,20 @@ class ControlApiConfiguration {
                       },
                       30,
                       30,
+                      TimeUnit.SECONDS);
+              // D-G3-01: bounded purge of safely expired token-consumption records only.
+              ScheduledFuture<?> _ =
+                  executor.scheduleWithFixedDelay(
+                      () -> {
+                        try {
+                          enabled.tokens().purge(TOKEN_PURGE_BATCH);
+                        } catch (RuntimeException e) {
+                          LOG.warn(
+                              "token consumption purge failed: {}", e.getClass().getSimpleName());
+                        }
+                      },
+                      60,
+                      60,
                       TimeUnit.SECONDS);
             });
     return executor;

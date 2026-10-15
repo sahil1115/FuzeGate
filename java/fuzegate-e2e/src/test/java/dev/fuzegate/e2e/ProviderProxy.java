@@ -9,11 +9,15 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 /**
  * TEST-ONLY network fixture for Checkpoint B2: a loopback TCP proxy in front of the real synthetic
@@ -31,6 +35,13 @@ import java.util.concurrent.Executors;
  *
  * Every request line and what was done with it is recorded, so a test can show what reached the
  * provider.
+ *
+ * <p>Local demo slice 2 (LUW-D6a): besides the persistent {@link #writes} mode, one immutable
+ * {@link Arm} may be armed for exactly ONE write. A write claims it by compare-and-set of that
+ * exact object, after checking its expiry at that moment; an expired arm is cleared, never applied.
+ * Reads never consume or see it. With nothing armed (the default) behaviour is unchanged. The
+ * {@link #onConsume} callback runs synchronously before the claimed write is handled (forwarded or
+ * dropped), so whatever it establishes is in force before the provider can answer.
  */
 final class ProviderProxy implements AutoCloseable {
 
@@ -46,6 +57,64 @@ final class ProviderProxy implements AutoCloseable {
   private final ExecutorService pool = Executors.newCachedThreadPool();
   private final List<String> seen = new CopyOnWriteArrayList<>();
   volatile Mode writes = Mode.PASS;
+
+  /** One armed one-shot write fault: its identity is the object itself (nonce, mode, expiry). */
+  record Arm(String nonce, Mode mode, Instant expiresAt) {}
+
+  private final AtomicReference<Arm> armed = new AtomicReference<>();
+  volatile Clock clock = Clock.systemUTC();
+  volatile Consumer<Arm> onConsume = a -> {};
+  volatile Consumer<Arm> onExpire = a -> {};
+
+  /** Arms {@code arm} unless another arm is pending; true when armed. */
+  boolean arm(Arm arm) {
+    return armed.compareAndSet(null, arm);
+  }
+
+  /** The pending arm, if any. */
+  Arm armed() {
+    return armed.get();
+  }
+
+  /**
+   * Clears the pending arm only if it is the one with {@code nonce} and has expired by now; never a
+   * newer arm, whatever its mode. True when this call cleared it.
+   */
+  boolean expire(String nonce) {
+    Arm current = armed.get();
+    if (current == null
+        || !current.nonce().equals(nonce)
+        || clock.instant().isBefore(current.expiresAt())
+        || !armed.compareAndSet(current, null)) {
+      return false;
+    }
+    onExpire.accept(current);
+    return true;
+  }
+
+  /**
+   * The mode for one write: the armed one-shot if this write wins it unexpired, else {@link
+   * #writes}.
+   */
+  private Mode claimForWrite() {
+    while (true) {
+      Arm current = armed.get();
+      if (current == null) {
+        return writes;
+      }
+      if (!clock.instant().isBefore(current.expiresAt())) {
+        if (armed.compareAndSet(current, null)) {
+          onExpire.accept(current);
+        }
+        continue;
+      }
+      if (armed.compareAndSet(current, null)) {
+        onConsume.accept(current);
+        seen.add("ONE_SHOT " + current.nonce() + " " + current.mode());
+        return current.mode();
+      }
+    }
+  }
 
   ProviderProxy(String providerBaseUrl) throws IOException {
     this.provider = URI.create(providerBaseUrl);
@@ -81,7 +150,7 @@ final class ProviderProxy implements AutoCloseable {
       String text = new String(head, StandardCharsets.ISO_8859_1);
       String requestLine = text.substring(0, text.indexOf("\r\n"));
       boolean write = !requestLine.startsWith("GET ");
-      Mode mode = write ? writes : Mode.PASS;
+      Mode mode = write ? claimForWrite() : Mode.PASS;
       seen.add(mode + " " + requestLine);
       switch (mode) {
         case DROP_REQUEST -> {

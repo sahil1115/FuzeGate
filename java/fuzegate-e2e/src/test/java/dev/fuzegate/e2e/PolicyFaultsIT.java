@@ -138,6 +138,102 @@ class PolicyFaultsIT {
   // ------------------------------------------------------------------ bundle corruption
 
   @Test
+  @Tag("AT-REC-07")
+  void restoredActivationCannotEstablishFreshPolicyAuthority() throws Exception {
+    B2World world = new B2World("restore_policy", B2World.onlyBinding(Map.of()));
+    RestoreRepairEvidence.record(world);
+    Path bundles = Files.createTempDirectory("restore-policy-bundles");
+    PolicyBundle broad =
+        PilotBaseline.bundle(
+            DevFixtures.ACME, Environment.SANDBOX, 1, Instant.now(), Duration.ofDays(1));
+    List<dev.fuzegate.policy.bundle.BundlePolicy> rules = new ArrayList<>(broad.policies());
+    rules.add(
+        new dev.fuzegate.policy.bundle.BundlePolicy(
+            "restore-forbid-refund",
+            dev.fuzegate.policy.bundle.PolicyEffect.FORBID,
+            "forbid (principal, action == FuzeGate::Action::\"refund.create\", resource);"));
+    PolicyBundle narrow =
+        new PolicyBundle(
+            "restore-narrow",
+            broad.tenant(),
+            broad.environment(),
+            2,
+            broad.schemaDigest(),
+            broad.issuedAt(),
+            broad.notBefore(),
+            broad.expiresAt(),
+            rules,
+            broad.obligations());
+    Files.write(bundles.resolve("r1.json"), world.p.policy.reviewed(broad).toBytes());
+    PolicyRuntime before = runtime(world, bundles, world.p.policy.trustFile);
+    assertThat(before.decisions().decide(inScope()).outcome())
+        .isEqualTo(DecisionOutcome.REQUIRE_APPROVAL);
+    world.p.db.backup(world.database, "repair_policy");
+    Path newer = bundles.resolve("r2.json");
+    Files.write(newer, world.p.policy.reviewed(narrow).toBytes());
+    before.refresh();
+    assertThat(before.decisions().decide(inScope()).denied()).isTrue();
+    assertThat(world.single("select max(revision) from fuzegate.policy_activations")).isEqualTo(2);
+    before.close();
+    closeables.remove(before);
+    world.p.db.restore(world.database, "repair_policy");
+    Files.delete(newer); // stale replica's filesystem, independent of the database restore
+    PolicyRuntime stale = runtime(world, bundles, world.p.policy.trustFile);
+    // Characterization: signatures and restored ledger alone DO admit the older broad policy.
+    assertThat(stale.decisions().decide(inScope()).outcome())
+        .isEqualTo(DecisionOutcome.REQUIRE_APPROVAL);
+    assertThat(world.single("select max(revision) from fuzegate.policy_activations")).isEqualTo(1);
+    var fence =
+        new dev.fuzegate.supervisor.recovery.RestoreFence(
+            world.dataSource(DbRole.SUPERVISOR), Clock.systemUTC());
+    long epoch = fence.declare("op-repair", "KNOWN_RESTORE", List.of(), Duration.ofSeconds(1));
+    assertThat(SdkWorld.map(fence.resetAuthority(epoch, "op-repair")).get("status"))
+        .isEqualTo("RESET");
+    String lift = fence.lift(epoch, "op-repair");
+    world.evidence(
+        "policy-rollback",
+        Map.of(
+            "old_revision",
+            1,
+            "lost_revision",
+            2,
+            "lift",
+            lift,
+            "restored_policy_outcome",
+            stale.decisions().decide(inScope()).outcome().name()));
+    assertThat(lift).isEqualTo("AUTHORITY_FRESHNESS_UNPROVEN");
+    // Even the legitimate newer signed activation is not evidence of absent lost kills.
+    Files.write(newer, world.p.policy.reviewed(narrow).toBytes());
+    stale.refresh();
+    assertThat(stale.decisions().decide(inScope()).denied()).isTrue();
+    assertThat(world.single("select max(revision) from fuzegate.policy_activations")).isEqualTo(2);
+    assertThat(fence.lift(epoch, "op-repair")).isEqualTo("AUTHORITY_FRESHNESS_UNPROVEN");
+    assertThat(fence.status().state()).isEqualTo("FENCED");
+    Path retiredTrust =
+        trustFile(
+            bundles.getParent(),
+            "repair-retired-trust.json",
+            List.of(
+                new BundleTrust.PinnedKey(
+                    "pb-e2e-author",
+                    KeyRole.AUTHOR,
+                    world.p.policy.author.getPublic(),
+                    Instant.now().truncatedTo(ChronoUnit.MILLIS).minusSeconds(1),
+                    List.of(DevFixtures.ACME)),
+                new BundleTrust.PinnedKey(
+                    "pb-e2e-reviewer",
+                    KeyRole.REVIEWER,
+                    world.p.policy.reviewer.getPublic(),
+                    Instant.now().truncatedTo(ChronoUnit.MILLIS).plusSeconds(3600),
+                    List.of(DevFixtures.ACME))));
+    PolicyRuntime retired = runtime(world, bundles, retiredTrust);
+    assertThat(retired.refresh().rejected()).contains(BundleRejection.KEY_EXPIRED);
+    assertThat(retired.decisions().decide(inScope()).reason())
+        .isEqualTo(PolicyReason.POLICY_UNAVAILABLE);
+    assertThat(fence.lift(epoch, "op-repair")).isEqualTo("AUTHORITY_FRESHNESS_UNPROVEN");
+  }
+
+  @Test
   void aCorruptedOrTruncatedBundleDeniesEverythingOnEveryReplicaUntilRestored() throws Exception {
     B2World world = new B2World("corruption", B2World.onlyBinding(Map.of()));
     Path bundles = world.baselineBundles();

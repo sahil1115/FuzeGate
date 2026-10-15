@@ -17,6 +17,7 @@ import dev.fuzegate.control.human.HumanDirectory;
 import dev.fuzegate.control.human.HumanDirectory.HumanPrincipal;
 import dev.fuzegate.control.human.HumanRejection;
 import dev.fuzegate.control.human.VerifiedHuman;
+import dev.fuzegate.control.store.Transactions;
 import dev.fuzegate.control.task.AuthorityInvalidation;
 import dev.fuzegate.control.task.TaskAdministration;
 import dev.fuzegate.domain.approval.ApprovalRules;
@@ -86,6 +87,7 @@ class ConsoleController {
   static final String DRAFTS = BASE + "/task-drafts";
   static final String CLARIFICATION = DRAFTS + "/{draftId}/clarification";
   static final String COVERAGE = BASE + "/coverage";
+  static final String TENANT_CONTAINMENT = BASE + "/tenant-containment";
 
   static final String COOKIE = "__Host-fuzegate-console";
   static final String CSRF_HEADER = "X-FuzeGate-CSRF";
@@ -270,6 +272,44 @@ class ConsoleController {
         request,
         false,
         (enabled, console, caller, session) -> ControlController.ok(Coverage.json()));
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Tenant containment (CTS-D1..D6, ADR-0019 note): a read-only report, never authority
+  // ------------------------------------------------------------------------------------------
+
+  /**
+   * The session tenant's containment as one database observation. The tenant and principal come
+   * only from the session's re-resolved mapping; any query parameter is refused (400). The database
+   * re-checks the principal's role in the same statement: a principal without a qualifying role
+   * gets 403 and no state. A source failure is a sanitized 503 without state. Every answer, success
+   * or error, is {@code Cache-Control: no-store}. Kill and recovery stay on the supervisor's route.
+   */
+  @GetMapping(TENANT_CONTAINMENT)
+  ResponseEntity<byte[]> tenantContainment(HttpServletRequest request) {
+    if (request.getQueryString() != null) {
+      return noStore(ControlController.error(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST"));
+    }
+    return noStore(
+        session(
+            request,
+            false,
+            (enabled, console, caller, session) -> {
+              try {
+                return ControlController.ok(console.reads().tenantContainment(caller));
+              } catch (Transactions.StoreException | IllegalStateException e) {
+                LOG.warn("tenant containment unavailable: {}", e.getClass().getSimpleName());
+                return ControlController.error(
+                    HttpStatus.SERVICE_UNAVAILABLE, "CONTAINMENT_UNAVAILABLE");
+              }
+            }));
+  }
+
+  private static ResponseEntity<byte[]> noStore(ResponseEntity<byte[]> response) {
+    return ResponseEntity.status(response.getStatusCode())
+        .headers(response.getHeaders())
+        .header("Cache-Control", "no-store")
+        .body(response.getBody());
   }
 
   // ------------------------------------------------------------------------------------------

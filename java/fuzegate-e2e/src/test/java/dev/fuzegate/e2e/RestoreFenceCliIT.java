@@ -15,12 +15,12 @@ import dev.fuzegate.evidence.LocalWriteOnceSink;
 import dev.fuzegate.evidence.TrustRootFile;
 import dev.fuzegate.platform.metrics.SafeMetrics;
 import dev.fuzegate.testing.DbRole;
+import dev.fuzegate.testing.evidence.EvidenceArchive;
 import dev.fuzegate.verifier.Crypto;
 import dev.fuzegate.verifier.EvidenceVerifier;
 import dev.fuzegate.verifier.TrustRoot;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -33,9 +33,14 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInfo;
+import org.junit.jupiter.api.extension.AfterTestExecutionCallback;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Actual operator CLI subprocesses; real PostgreSQL restore and independent provider records. */
 @Tag("AT-REC-01")
@@ -48,15 +53,76 @@ class RestoreFenceCliIT {
   private TransactionHarness t;
   private final List<Map<String, Object>> commands = new ArrayList<>();
 
+  /** This attempt's retained evidence: a fresh directory per run, case and attempt. */
+  private EvidenceArchive archive;
+
+  private boolean retained;
+  private String method;
+  private String failure;
+
+  /** Runs before {@code @AfterEach}, so the archive can be sealed with the actual outcome. */
+  @RegisterExtension
+  final AfterTestExecutionCallback outcome =
+      context -> failure = context.getExecutionException().map(Throwable::toString).orElse(null);
+
+  @BeforeEach
+  void name(TestInfo info) {
+    method = info.getTestMethod().orElseThrow().getName();
+  }
+
   @AfterEach
   void close() throws Exception {
     if (t != null) {
       try {
         t.h.world.evidence("cli-commands", Map.of("commands", commands));
+        EvidenceArchive a = archive();
+        a.write(
+            "cli-commands.json",
+            JsonMapper.builder()
+                .build()
+                .writerWithDefaultPrettyPrinter()
+                .writeValueAsBytes(Map.of("commands", commands)));
+        a.write("loaded-classes.json", loadedClasses());
+        if (failure == null && retained) {
+          a.complete();
+        } else {
+          a.partial(
+              failure != null
+                  ? "test failed: " + failure.substring(0, Math.min(failure.length(), 500))
+                  : "test ended before its evidence was retained");
+        }
       } finally {
         t.close();
       }
     }
+  }
+
+  /** Hashes and locations of the classes this test JVM actually loaded for the evidence path. */
+  private static byte[] loadedClasses() throws java.io.IOException {
+    Map<String, Object> loaded = new LinkedHashMap<>();
+    for (Class<?> c : List.of(EvidenceArchive.class, RestoreFenceCliIT.class)) {
+      String resource = "/" + c.getName().replace('.', '/') + ".class";
+      try (var stream = c.getResourceAsStream(resource)) {
+        loaded.put(
+            c.getName(),
+            Map.of(
+                "sha256",
+                Crypto.sha256Hex(stream.readAllBytes()),
+                "location",
+                c.getProtectionDomain().getCodeSource().getLocation().toString()));
+      }
+    }
+    return JsonMapper.builder().build().writerWithDefaultPrettyPrinter().writeValueAsBytes(loaded);
+  }
+
+  private EvidenceArchive archive() throws java.io.IOException {
+    if (archive == null) {
+      archive =
+          EvidenceArchive.openFromSystemProperties(
+              SdkClients.repository().resolve("java/fuzegate-e2e/target/b2-evidence/cli"),
+              "RestoreFenceCliIT." + method);
+    }
+    return archive;
   }
 
   private record Answer(int exit, String output) {}
@@ -197,19 +263,16 @@ class RestoreFenceCliIT {
           .isEqualTo("RESET");
     }
 
+    /**
+     * Retains the public trust root, witness state and write-once export into this attempt's own
+     * archive directory. Files are created new; an existing file is never replaced.
+     */
     void retain(String label) throws Exception {
-      Path saved = SdkClients.repository().resolve("docs/test-reports/post-phase17/cli/" + label);
-      Files.createDirectories(saved);
-      Files.copy(trustFile, saved.resolve("trust.json"), StandardCopyOption.REPLACE_EXISTING);
-      Files.copy(
-          stateFile, saved.resolve("witness-state.json"), StandardCopyOption.REPLACE_EXISTING);
-      try (var files = Files.walk(sink.root())) {
-        for (Path file : files.filter(Files::isRegularFile).toList()) {
-          Path target = saved.resolve("export").resolve(sink.root().relativize(file));
-          Files.createDirectories(target.getParent());
-          Files.copy(file, target, StandardCopyOption.REPLACE_EXISTING);
-        }
-      }
+      EvidenceArchive a = archive();
+      a.copyFile(label + "/trust.json", trustFile);
+      a.copyFile(label + "/witness-state.json", stateFile);
+      a.copyTree(label + "/export", sink.root());
+      retained = true;
     }
   }
 
@@ -335,8 +398,8 @@ class RestoreFenceCliIT {
     assertThat(pass.confirmed()).isEqualTo(1);
     assertThat(pass.open()).isZero();
     assertThat(charged(task)).isEqualTo(2_500);
-    assertThat(cli("lift", Long.toString(epoch)).output()).contains("LIFTED");
-    assertThat(cli("status").output()).contains("state=OPEN", "openHolds=0");
+    assertThat(cli("lift", Long.toString(epoch)).output()).contains("AUTHORITY_FRESHNESS_UNPROVEN");
+    assertThat(cli("status").output()).contains("state=FENCED", "openHolds=0");
     assertThat(lifecycle(task)).isEqualTo("PAUSED");
     assertThat(t.executor.dispatches.get()).isEqualTo(dispatches);
     assertThat(t.providerRefunds(orders.getFirst())).hasSize(1);

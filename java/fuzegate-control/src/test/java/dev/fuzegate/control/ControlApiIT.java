@@ -285,6 +285,7 @@ class ControlApiIT {
     String body =
         CanonicalJson.string(
             JsonObject.builder()
+                .put("idempotency_key", "wf-api-key-1")
                 .put("initiating_principal", INITIATOR)
                 .put("draft", draft.toJson())
                 .build());

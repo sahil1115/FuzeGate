@@ -10,7 +10,9 @@ public enum DbRole {
   /** Evidence exporter (Phase 14): reads the journal and records signed checkpoints. */
   EVIDENCE("fuzegate_evidence"),
   /** Reviewed evidence-payload erasure workflow (Phase 14). */
-  PRIVACY("fuzegate_privacy");
+  PRIVACY("fuzegate_privacy"),
+  TENANT_PROVISIONER("fuzegate_tenant_provisioner"),
+  TENANT_ATTESTOR("fuzegate_tenant_attestor");
 
   private final String roleName;
 

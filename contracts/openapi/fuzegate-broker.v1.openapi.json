@@ -646,7 +646,7 @@
         "description": "A task assigned to the caller's run; a status report, never proof of authority.",
         "properties": {
           "accepts_actions": {
-            "description": "ACTIVE and inside its validity window now; every proposal is re-decided.",
+            "description": "ACTIVE, inside its validity window, and authority held when observed for this response (workload and run active; tenant live with a current kill lease; no restore fence). Advisory, not a grant: later changes are not reflected and every proposal is re-decided.",
             "type": "boolean"
           },
           "contract_version": {

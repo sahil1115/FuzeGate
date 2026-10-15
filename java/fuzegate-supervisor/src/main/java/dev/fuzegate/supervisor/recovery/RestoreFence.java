@@ -50,7 +50,10 @@ import javax.sql.DataSource;
  *       journal does not hold the witnessed heads.
  * </ol>
  *
- * Tasks stay PAUSED after the lift; resuming one is the ordinary human review.
+ * V18 retains the fence even after reconciliation: the exported journal and restored activation
+ * ledger cannot establish fresh kill/run/policy authority. Legitimate reopening is blocked pending
+ * an independently verified recovery protocol (G18-02/G18-05b); ordinary task review cannot lift
+ * it.
  */
 public final class RestoreFence {
 
@@ -277,7 +280,10 @@ public final class RestoreFence {
         currency);
   }
 
-  /** Lifts the fence, or returns why not. */
+  /**
+   * Evaluates recovery prerequisites. V18 returns AUTHORITY_FRESHNESS_UNPROVEN once the older
+   * prerequisites pass, retaining the fence; no supported local override exists.
+   */
   public String lift(long epoch, String actor) throws SQLException {
     return text("select fuzegate.lift_recovery_fence(?, ?)", epoch, actor);
   }

@@ -9,6 +9,8 @@ import dev.fuzegate.domain.approval.ApprovalOpenings;
 import dev.fuzegate.domain.approval.ReplyApprovalOpenings;
 import dev.fuzegate.identity.IdentityRejectedException;
 import dev.fuzegate.identity.ServiceTokens;
+import dev.fuzegate.identity.TokenProfile;
+import dev.fuzegate.identity.VerifiedToken;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.io.InputStream;
@@ -66,12 +68,28 @@ class InternalApprovalController {
         authorization != null && authorization.startsWith("Bearer ")
             ? authorization.substring("Bearer ".length())
             : null;
+    VerifiedToken verified;
     try {
-      ServiceTokens.verify(
-          brokers.get().verifier(), brokers.get().replay(), bearer, body, clock.instant());
+      verified =
+          ServiceTokens.verifyBound(
+              brokers.get().verifier(),
+              bearer,
+              body,
+              clock.instant(),
+              ServiceTokens.BROKER_SUBJECT);
     } catch (IdentityRejectedException e) {
       LOG.warn("control rejected a service identity: {}", e.rejection());
       return error(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED");
+    }
+    // D-G3-01: single use is recorded and committed in the database before any business work.
+    Optional<ResponseEntity<byte[]>> refused =
+        TokenRefusals.consume(
+            api.enabled().orElseThrow().tokens(),
+            verified,
+            TokenProfile.SERVICE_TYPE,
+            "broker service");
+    if (refused.isPresent()) {
+      return refused.get();
     }
     ApprovalOpenings opening;
     try {
@@ -124,12 +142,28 @@ class InternalApprovalController {
         authorization != null && authorization.startsWith("Bearer ")
             ? authorization.substring("Bearer ".length())
             : null;
+    VerifiedToken verified;
     try {
-      ServiceTokens.verify(
-          brokers.get().verifier(), brokers.get().replay(), bearer, body, clock.instant());
+      verified =
+          ServiceTokens.verifyBound(
+              brokers.get().verifier(),
+              bearer,
+              body,
+              clock.instant(),
+              ServiceTokens.BROKER_SUBJECT);
     } catch (IdentityRejectedException e) {
       LOG.warn("control rejected a service identity: {}", e.rejection());
       return error(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED");
+    }
+    // D-G3-01: single use is recorded and committed in the database before any business work.
+    Optional<ResponseEntity<byte[]>> refused =
+        TokenRefusals.consume(
+            api.enabled().orElseThrow().tokens(),
+            verified,
+            TokenProfile.SERVICE_TYPE,
+            "broker service");
+    if (refused.isPresent()) {
+      return refused.get();
     }
     ReplyApprovalOpenings opening;
     try {

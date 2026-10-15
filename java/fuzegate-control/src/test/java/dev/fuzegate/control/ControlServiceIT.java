@@ -52,6 +52,7 @@ class ControlServiceIT extends AbstractServiceSmokeIT {
         "/console/v1/actions",
         "/console/v1/actions/{actionId}",
         "/console/v1/coverage",
+        "/console/v1/tenant-containment",
         "/console/v1/tasks",
         "/console/v1/tasks/{taskId}",
         "/console/v1/tasks/{taskId}/impact",

@@ -17,6 +17,7 @@ import dev.fuzegate.evidence.LocalWriteOnceSink;
 import dev.fuzegate.evidence.TrustRootFile;
 import dev.fuzegate.executor.dispatch.DispatchResult;
 import dev.fuzegate.testing.DbRole;
+import dev.fuzegate.testing.evidence.EvidenceArchive;
 import dev.fuzegate.verifier.Crypto;
 import dev.fuzegate.verifier.EvidenceVerifier;
 import dev.fuzegate.verifier.EvidenceVerifier.Verdict;
@@ -264,16 +265,18 @@ class EvidenceExportE2EIT {
       assertThat(verifier.exitValue()).as(damage).isEqualTo(1);
       assertThat(java.nio.file.Files.readString(damagedReport)).contains("FAILED");
     }
-    Path saved = SdkClients.repository().resolve(".local/checkpoint-e/real-evidence");
-    java.nio.file.Files.createDirectories(saved);
+    // Retain the customer-verifiable public export and reports, never the payload key store or
+    // witness private state, in this run's own attempt directory (create-new files; the earlier
+    // .local/checkpoint-e/real-evidence copy is historical and is never written again).
+    EvidenceArchive saved =
+        EvidenceArchive.openFromSystemProperties(
+            SdkClients.repository().resolve("java/fuzegate-e2e/target/b2-evidence"),
+            "EvidenceExportE2EIT.real-evidence");
     try (var files = java.nio.file.Files.walk(tmp)) {
-      for (Path file : files.filter(java.nio.file.Files::isRegularFile).toList()) {
-        // Retain the customer-verifiable public export and reports, never the payload key store.
+      for (Path file : files.filter(java.nio.file.Files::isRegularFile).sorted().toList()) {
         if (file.startsWith(tmp.resolve("keys")) || file.startsWith(tmp.resolve("witness")))
           continue;
-        Path target = saved.resolve(tmp.relativize(file));
-        java.nio.file.Files.createDirectories(target.getParent());
-        java.nio.file.Files.copy(file, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        saved.copyFile(tmp.relativize(file).toString().replace('\\', '/'), file);
       }
     }
 

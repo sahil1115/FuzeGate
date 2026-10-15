@@ -62,7 +62,7 @@ final class SdkWorld implements AutoCloseable {
 
   final ReplyHarness r;
   final TransactionHarness t;
-  final TestIssuers.Pair issuer = TestIssuers.workload("wl-p15-k1");
+  final TestIssuers.Pair issuer;
   final SdkBrokerHost host;
   final SdkClients clients;
   final String url;
@@ -89,6 +89,7 @@ final class SdkWorld implements AutoCloseable {
         name,
         consoleOrigin,
         withClients,
+        TestIssuers.workload("wl-p15-k1"),
         new AdmissionLimiter(50, 100, Clock.systemUTC()),
         new dev.fuzegate.platform.capacity.Bulkhead(
             "agent", 32, 32, java.time.Duration.ofMillis(250)),
@@ -105,18 +106,44 @@ final class SdkWorld implements AutoCloseable {
       dev.fuzegate.platform.capacity.Bulkhead capacity,
       dev.fuzegate.platform.metrics.SafeMetrics metrics)
       throws IOException, SQLException {
-    this(name, CONSOLE_ORIGIN, false, admission, capacity, metrics);
+    this(
+        name,
+        CONSOLE_ORIGIN,
+        false,
+        TestIssuers.workload("wl-p15-k1"),
+        admission,
+        capacity,
+        metrics);
+  }
+
+  /**
+   * TEST-ONLY local demo (ADR-0021 note): no SDK client containers, and the workload issuer the
+   * demo launcher generated, so the launcher mints the agent's tokens outside this process.
+   */
+  SdkWorld(String name, String consoleOrigin, TestIssuers.Pair workloadIssuer)
+      throws IOException, SQLException {
+    this(
+        name,
+        consoleOrigin,
+        false,
+        workloadIssuer,
+        new AdmissionLimiter(50, 100, Clock.systemUTC()),
+        new dev.fuzegate.platform.capacity.Bulkhead(
+            "agent", 32, 32, java.time.Duration.ofMillis(250)),
+        new dev.fuzegate.platform.metrics.SafeMetrics());
   }
 
   private SdkWorld(
       String name,
       String consoleOrigin,
       boolean withClients,
+      TestIssuers.Pair workloadIssuer,
       AdmissionLimiter admission,
       dev.fuzegate.platform.capacity.Bulkhead capacity,
       dev.fuzegate.platform.metrics.SafeMetrics metrics)
       throws IOException, SQLException {
     this.metrics = metrics;
+    this.issuer = workloadIssuer;
     this.r = new ReplyHarness(name, Map.of("fuzegate.control.console.origin", consoleOrigin));
     this.t = r.t;
     DataSource broker = t.h.world.dataSource(DbRole.BROKER);

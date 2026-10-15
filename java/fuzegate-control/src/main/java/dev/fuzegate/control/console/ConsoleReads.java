@@ -62,6 +62,62 @@ public final class ConsoleReads {
   // Identity
   // ------------------------------------------------------------------------------------------
 
+  /** Version of the console tenant-containment summary (CTS-D4; console-only, not exported). */
+  public static final String CONTAINMENT_SCHEMA = "fuzegate.console-tenant-containment.v1";
+
+  private static final Set<String> KILL_STATES = Set.of("LIVE", "HALTED", "NO_RECORD");
+
+  /**
+   * The caller's tenant containment (CTS-D1..D6, ADR-0019 note), observed by ONE database
+   * statement: {@code fuzegate.console_tenant_containment} re-checks, in that statement, that the
+   * caller's re-resolved principal is ACTIVE in the caller's tenant with an unrevoked
+   * ACTION_APPROVER, TASK_ACTIVATOR or TASK_CHANGE_REVIEWER role, and reads the kill state, the
+   * executor's lease predicate at the current generation and whether the restore fence is up.
+   * {@code observed_at} is that statement's start (its snapshot): a later change is not reflected.
+   * It is tenant containment only, never authority to act; nothing here grants or changes anything.
+   *
+   * @throws ControlRejectedException NOT_AUTHORIZED when the principal holds no qualifying role (no
+   *     state is returned by the database in that case)
+   * @throws IllegalStateException on any unexpected observation (the caller answers 503)
+   */
+  public JsonObject tenantContainment(HumanPrincipal caller) {
+    Map<String, Object> row =
+        tx.run(
+            c ->
+                Sql.row(
+                        c,
+                        "select authorized, kill_state, lease_current, fence_blocks, observed_at"
+                            + " from fuzegate.console_tenant_containment(?, ?)",
+                        caller.tenant().value(),
+                        caller.principal().value())
+                    .orElseThrow(() -> new IllegalStateException("no containment observation")));
+    if (!Boolean.TRUE.equals(row.get("authorized"))) {
+      throw new ControlRejectedException(ApprovalRejection.NOT_AUTHORIZED);
+    }
+    if (!(row.get("kill_state") instanceof String state)
+        || !KILL_STATES.contains(state)
+        || !(row.get("lease_current") instanceof Boolean lease)
+        || !(row.get("fence_blocks") instanceof Boolean fence)
+        || row.get("observed_at") == null) {
+      throw new IllegalStateException("unexpected containment observation");
+    }
+    boolean permits = "LIVE".equals(state) && lease && !fence;
+    return JsonObject.builder()
+        .put("schema_version", CONTAINMENT_SCHEMA)
+        .put("tenant_id", caller.tenant().value())
+        .put(
+            "observed_at",
+            Timestamps.format(
+                Sql.instant(row.get("observed_at"))
+                    .truncatedTo(java.time.temporal.ChronoUnit.MILLIS)))
+        .put("kill_state", state)
+        .put("lease_current_at_generation", lease)
+        .put("restore_fence_blocks_actions", fence)
+        .put("containment_permits_actions", permits)
+        .put("scope", "TENANT_CONTAINMENT_ONLY")
+        .build();
+  }
+
   /** Control roles the caller currently holds (shown to the human; enforced elsewhere). */
   public JsonArray roles(HumanPrincipal caller) {
     return tx.run(
@@ -94,6 +150,16 @@ public final class ConsoleReads {
    * superseded one, and advisory hints about the caller.
    */
   public JsonObject approval(HumanPrincipal caller, ApprovalView view) {
+    JsonObject read = ordinaryApproval(caller, view);
+    // LUW-P1: the advisory notice of other unresolved same-target refunds, observed in its own
+    // transaction AFTER the ordinary read (it never fails it) and outside the digest-bound preview.
+    JsonObject.Builder out = JsonObject.builder();
+    read.members().forEach(out::put);
+    out.put("prior_refund_notice", PriorRefundNotice.observe(tx, caller, view.approvalId()));
+    return out.build();
+  }
+
+  private JsonObject ordinaryApproval(HumanPrincipal caller, ApprovalView view) {
     return tx.run(
         c -> {
           Map<String, Object> row =

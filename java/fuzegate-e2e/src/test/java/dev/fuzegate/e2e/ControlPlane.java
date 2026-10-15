@@ -34,7 +34,8 @@ final class ControlPlane implements AutoCloseable {
   static final String ALICE_SUBJECT = "idp-alice";
 
   final DispatchHarness h;
-  final DevIdentityProvider idp = new DevIdentityProvider();
+  // The launcher's key only when the local demo sets DevIdentityProvider.KEY_FILE_PROPERTY.
+  final DevIdentityProvider idp = DevIdentityProvider.configured();
   final ServiceUnderTest service;
   final List<String> bodies = new CopyOnWriteArrayList<>();
   private final Path dir;

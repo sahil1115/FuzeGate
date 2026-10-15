@@ -724,6 +724,7 @@ class TaskAdministrationIT {
     TaskAdministration.WorkflowResult small =
         tasks.instantiate(
             workflow,
+            "key-small",
             new PrincipalId(INITIATOR),
             proposal(Optional.of(Environment.SANDBOX), List.of("order-A-1"), List.of(), 4_000));
     assertThat(small.activated()).isTrue();
@@ -731,6 +732,7 @@ class TaskAdministrationIT {
     TaskAdministration.WorkflowResult big =
         tasks.instantiate(
             workflow,
+            "key-big",
             new PrincipalId(INITIATOR),
             proposal(Optional.of(Environment.SANDBOX), List.of("order-A-1"), List.of(), 8_000));
     assertThat(big.activated()).isFalse();
@@ -740,6 +742,7 @@ class TaskAdministrationIT {
                 () ->
                     tasks.instantiate(
                         new TaskAdministration.WorkflowCaller(new TenantId(TENANT), "wf-unknown"),
+                        "key-unknown",
                         new PrincipalId(INITIATOR),
                         proposal(
                             Optional.of(Environment.SANDBOX),

@@ -551,9 +551,26 @@ CONTAIN_COMMANDS = {
     "contain-down": "down",
 }
 
+# Local synthetic demo runtime (DEMO-01; scripts/demo.py). Separate from up/status/down and the
+# Compose stack, which it never touches.
+DEMO_COMMANDS = {
+    "demo-up": "up",
+    "demo-status": "status",
+    "demo-token": "token",
+    "demo-agent": "agent",
+    "demo-fault": "fault",
+    "demo-identify": "identify",
+    "demo-down": "down",
+}
+
 
 def main(argv: Sequence[str] | None = None) -> int:
     args_list = list(sys.argv[1:] if argv is None else argv)
+    if args_list and args_list[0] in DEMO_COMMANDS:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import demo
+
+        return demo.main([DEMO_COMMANDS[args_list[0]], *args_list[1:]])
     if args_list and args_list[0] in CONTAIN_COMMANDS:
         # Pass every remaining option (e.g. --skip-build) straight to scripts/containment.py.
         try:
@@ -638,6 +655,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         ("contain-down", "ENV-CONTAIN: delete the cluster and fixture"),
     ):
         sub.add_parser(name, help=text)  # dispatched before parsing (see CONTAIN_COMMANDS)
+    for name, text in (
+        ("demo-up", "local synthetic demo: start a fresh invocation (loopback console only)"),
+        ("demo-status", "local synthetic demo: observed component and fixture state"),
+        ("demo-token", "local synthetic demo: mint a human or request-bound operator token file"),
+        ("demo-agent", "local synthetic demo: one deterministic SDK agent step"),
+        ("demo-fault", "local synthetic demo: arm ONE TEST-ONLY provider fault (host validates)"),
+        (
+            "demo-identify",
+            "local synthetic demo: read-only Flyway versions and file hashes of one invocation",
+        ),
+        ("demo-down", "local synthetic demo: archive evidence, remove only that invocation"),
+    ):
+        sub.add_parser(name, help=text)  # dispatched before parsing (see DEMO_COMMANDS)
     p = sub.add_parser("down", help="remove only this project's containers/networks/volumes/images")
     p.add_argument("--all", action="store_true", help=f"also remove the {M2_VOLUME} Maven cache")
     p.set_defaults(func=cmd_down)

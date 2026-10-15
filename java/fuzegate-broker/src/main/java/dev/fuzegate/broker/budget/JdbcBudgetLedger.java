@@ -8,10 +8,13 @@ import dev.fuzegate.contracts.json.CanonicalJson;
 import dev.fuzegate.contracts.model.ActionId;
 import dev.fuzegate.contracts.model.ExternalRef;
 import dev.fuzegate.contracts.model.Money;
+import dev.fuzegate.contracts.model.Operation;
 import dev.fuzegate.contracts.model.QuantityUnit;
 import dev.fuzegate.contracts.model.ReservationDimension;
 import dev.fuzegate.contracts.model.ReservationId;
 import dev.fuzegate.contracts.model.ReservationState;
+import dev.fuzegate.contracts.model.ResourceKind;
+import dev.fuzegate.contracts.model.ResourceRef;
 import dev.fuzegate.contracts.model.TaskBindingRef;
 import dev.fuzegate.contracts.task.TaskContract;
 import dev.fuzegate.domain.adapter.AdapterSupport;
@@ -156,7 +159,7 @@ public final class JdbcBudgetLedger {
           return outcome;
         } catch (SQLException e) {
           c.rollback();
-          if (retryable(e) && attempt < MAX_ATTEMPTS) {
+          if ((retryable(e) || ClaimLockWait.is(e)) && attempt < MAX_ATTEMPTS) {
             backOff(attempt);
             continue;
           }
@@ -422,6 +425,26 @@ public final class JdbcBudgetLedger {
     if (plan.effectClass().isPresent()) {
       insertLedgerEntry(c, plan, reservationId);
     }
+    // LUW-P2: a refund reservation owns both target claims or it does not exist. The identifiers
+    // come from the trusted resolved action; a refusal returns here and the whole reservation
+    // transaction (the READY -> RESERVED move included) is rolled back by the caller. The database
+    // also refuses to commit a refund reservation without its two claims (V26), so omission cannot
+    // reserve even if this step were skipped.
+    if (action.operation() == Operation.REFUND_CREATE) {
+      Optional<TargetKeys> keys = TargetKeys.of(action);
+      if (keys.isEmpty()) {
+        return new Denied(BudgetRejection.TARGET_UNRESOLVABLE);
+      }
+      switch (claimTargets(c, reservationId, action, keys.get())) {
+        case "CLAIMED" -> {}
+        case "BLOCKED" -> {
+          return new Denied(BudgetRejection.TARGET_REFUND_UNRESOLVED);
+        }
+        default -> {
+          return new Denied(BudgetRejection.TARGET_UNRESOLVABLE);
+        }
+      }
+    }
     for (Charge charge : checked) {
       update(
           c,
@@ -436,6 +459,55 @@ public final class JdbcBudgetLedger {
           charge.limit());
     }
     return new Reserved(reservationId, expiresAt);
+  }
+
+  /**
+   * The order, payment and destination a refund names, from its trusted resolved action: exactly
+   * one ORDER and exactly one PAYMENT target and a destination, all non-empty (LUW-P2, fail
+   * closed).
+   */
+  private record TargetKeys(String destination, String order, String payment) {
+    static Optional<TargetKeys> of(ResolvedAction action) {
+      String order = null;
+      String payment = null;
+      int orders = 0;
+      int payments = 0;
+      for (ResourceRef ref : action.targets()) {
+        if (ref.kind() == ResourceKind.ORDER) {
+          orders++;
+          order = ref.id().value();
+        } else if (ref.kind() == ResourceKind.PAYMENT) {
+          payments++;
+          payment = ref.id().value();
+        }
+      }
+      Optional<String> destination = action.destination().map(d -> d.id().value());
+      if (orders != 1 || payments != 1 || destination.isEmpty()) {
+        return Optional.empty();
+      }
+      if (order.isBlank() || payment.isBlank() || destination.get().isBlank()) {
+        return Optional.empty();
+      }
+      return Optional.of(new TargetKeys(destination.get(), order, payment));
+    }
+  }
+
+  /** CLAIMED, BLOCKED or INVALID from the database's single writer of target claims (V26). */
+  private static String claimTargets(
+      Connection c, ReservationId reservation, ResolvedAction action, TargetKeys keys)
+      throws SQLException {
+    try (PreparedStatement claim =
+        c.prepareStatement("select fuzegate.claim_refund_targets(?, ?, ?, ?, ?, ?)")) {
+      claim.setString(1, reservation.value());
+      claim.setString(2, action.actionId().value());
+      claim.setString(3, action.identity().tenant().value());
+      claim.setString(4, keys.destination());
+      claim.setString(5, keys.order());
+      claim.setString(6, keys.payment());
+      try (ResultSet rows = claim.executeQuery()) {
+        return rows.next() ? rows.getString(1) : "INVALID";
+      }
+    }
   }
 
   private static void insertLedgerEntry(
@@ -895,6 +967,19 @@ public final class JdbcBudgetLedger {
    * while planning; the effective limit, including the contract ceiling, once checked).
    */
   private record Charge(BudgetLine line, String accountId, String period, long limit) {}
+
+  /**
+   * A claim lock wait that outlasted the function's two-second bound (V26, SQLSTATE 55P03). It is
+   * retried only here, by the reservation's existing bounded attempts; no other lock timeout is
+   * ever set in this class.
+   */
+  private static final class ClaimLockWait {
+    static boolean is(SQLException e) {
+      return "55P03".equals(e.getSQLState())
+          && e.getMessage() != null
+          && e.getMessage().contains("refund claim lock wait expired");
+    }
+  }
 
   /** A database refusal of a line that would exceed a limit (defence in depth). */
   private static final class LimitRefused {

@@ -28,6 +28,7 @@ files = [
   "../scripts/containment_a2.py",
   "../scripts/containment_kill.py",
   "../scripts/mutation_check.py",
+  "../scripts/evidence_archive.py",
   "../deploy/k8s/containment/probe",
 ]
 mypy_path = ["fuzegate-sdk/src", "fuzegate-sdk/tests", "fuzegate-demo/src", "fuzegate-harness/src"]

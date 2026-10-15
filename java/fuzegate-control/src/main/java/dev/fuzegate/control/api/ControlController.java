@@ -34,6 +34,7 @@ import dev.fuzegate.domain.approval.ConfirmationField;
 import dev.fuzegate.domain.task.admin.TaskDraftProposal;
 import dev.fuzegate.domain.task.admin.TaskImpact;
 import dev.fuzegate.identity.IdentityRejectedException;
+import dev.fuzegate.identity.TokenProfile;
 import dev.fuzegate.identity.WorkflowTokens;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
@@ -153,6 +154,12 @@ class ControlController {
 
   private static final ObjectSpec WORKFLOW_INSTANCE =
       ObjectSpec.builder("WorkflowTaskInstance", "A trusted workflow's task instantiation.")
+          .required(
+              "idempotency_key",
+              Types.identifier(
+                  128,
+                  "Caller-chosen key, unique per workflow and never reused for another request;"
+                      + " a retry with the same key and request returns the original result."))
           .required("initiating_principal", Types.identifier("Principal the task acts for."))
           .required("draft", TaskDraftProposal.SCHEMA)
           .build();
@@ -387,16 +394,23 @@ class ControlController {
       return error(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_NOT_CONFIGURED");
     }
     byte[] body = body(request);
-    WorkflowTokens.Workflow workflow;
+    WorkflowTokens.Bound bound;
     try {
       ControlApi.Workflows workflows = enabled.get().workflows().get();
-      workflow =
-          WorkflowTokens.verify(
-              workflows.verifier(), workflows.replay(), bearer(request), body, clock.instant());
+      bound =
+          WorkflowTokens.verifyBound(workflows.verifier(), bearer(request), body, clock.instant());
     } catch (IdentityRejectedException e) {
       LOG.warn("control rejected a workflow identity: {}", e.rejection());
       return error(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED");
     }
+    // D-G3-01: single use is recorded and committed in the database before any business work.
+    Optional<ResponseEntity<byte[]>> refused =
+        TokenRefusals.consume(
+            enabled.get().tokens(), bound.token(), TokenProfile.WORKFLOW_TYPE, "workflow");
+    if (refused.isPresent()) {
+      return refused.get();
+    }
+    WorkflowTokens.Workflow workflow = bound.workflow();
     return guarded(
         () -> {
           Fields f = parse(body, WORKFLOW_INSTANCE);
@@ -407,13 +421,21 @@ class ControlController {
                   .instantiate(
                       new TaskAdministration.WorkflowCaller(
                           new TenantId(workflow.tenant()), workflow.workflowId()),
+                      f.string("idempotency_key"),
                       new PrincipalId(f.string("initiating_principal")),
                       f.object("draft", TaskDraftProposal::fromFields));
-          return ok(
+          // "activated" says what THIS call did. A replay reports the original outcome and the
+          // task's current state separately, never an old ACTIVE result as current authority.
+          JsonObject.Builder json =
               JsonObject.builder()
+                  .put("outcome", result.replayed() ? "ALREADY_CREATED" : "CREATED")
                   .put("draft", draftJson(result.draft()))
                   .put("activated", result.activated())
-                  .build());
+                  .put("activated_at_creation", result.activatedAtCreation());
+          result
+              .currentLifecycleState()
+              .ifPresent(state -> json.put("current_lifecycle_state", state.name()));
+          return ok(json.build());
         });
   }
 

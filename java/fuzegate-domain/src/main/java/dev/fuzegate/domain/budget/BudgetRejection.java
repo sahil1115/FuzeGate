@@ -35,6 +35,16 @@ public enum BudgetRejection {
   DELEGATION_UNSUPPORTED("ACTION_DENIED"),
   /** The action is not in a state that may reserve (or its binding does not match). */
   ACTION_NOT_READY("ACTION_DENIED"),
+  /**
+   * Another refund of the same tenant and destination still holds an unreleased claim on the same
+   * order or the same payment (LUW-P2). The agent sees only the generic denial.
+   */
+  TARGET_REFUND_UNRESOLVED("ACTION_DENIED"),
+  /**
+   * A refund's order, payment or destination could not be established uniquely, so no claim can be
+   * made (LUW-P2): fail closed.
+   */
+  TARGET_UNRESOLVABLE("ACTION_DENIED"),
   /** The budget ledger could not be reached: no new metered or costly work (FS-03). */
   BUDGET_UNAVAILABLE("BUDGET_UNAVAILABLE");
 

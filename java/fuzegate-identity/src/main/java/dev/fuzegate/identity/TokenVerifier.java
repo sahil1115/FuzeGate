@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -155,7 +156,15 @@ public final class TokenVerifier {
       }
     }
     return new VerifiedToken(
-        claims.getIssuer(), subject, audience.get(0), tokenId, keyId, issuedAt, expiresAt, custom);
+        claims.getIssuer(),
+        subject,
+        audience.get(0),
+        tokenId,
+        keyId,
+        issuedAt,
+        expiresAt,
+        Optional.ofNullable(notBefore).map(Date::toInstant),
+        custom);
   }
 
   private static Instant required(Date value) {

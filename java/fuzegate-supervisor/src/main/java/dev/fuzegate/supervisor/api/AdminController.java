@@ -10,9 +10,11 @@ import dev.fuzegate.contracts.json.ParseLimits;
 import dev.fuzegate.contracts.json.StrictJsonParser;
 import dev.fuzegate.identity.IdentityRejectedException;
 import dev.fuzegate.identity.OperatorTokens;
+import dev.fuzegate.identity.ServiceTokens;
 import dev.fuzegate.identity.VerifiedToken;
 import dev.fuzegate.supervisor.kill.KillCoordinator;
 import dev.fuzegate.supervisor.kill.KillStore;
+import dev.fuzegate.supervisor.kill.OperatorKillIds;
 import dev.fuzegate.supervisor.kill.Operators;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
@@ -102,11 +104,26 @@ class AdminController {
     if (operator.isEmpty()) {
       return error(403, "NOT_AUTHORIZED");
     }
-    KillCoordinator.Engagement e =
-        api.coordinator()
-            .engage(
-                operator.get().operator().operatorId(),
-                new KillCoordinator.KillRequest(tenant, run, reason, rotate));
+    // D-G3-03b: the kill id is derived from the verified, authorized request, never supplied.
+    String killId =
+        OperatorKillIds.derive(
+            auth.token().issuer(),
+            auth.token().tokenId(),
+            auth.token().requiredClaim(OperatorTokens.CLAIM_REQUEST),
+            auth.token().requiredClaim(ServiceTokens.CLAIM_BODY),
+            tenant,
+            run);
+    KillCoordinator.Engagement e;
+    try {
+      e =
+          api.coordinator()
+              .engageOperatorKill(
+                  operator.get().operator().operatorId(),
+                  new KillCoordinator.KillRequest(tenant, run, reason, rotate),
+                  killId);
+    } catch (IllegalStateException conflict) {
+      return error(409, "KILL_ID_SCOPE_CONFLICT");
+    }
     LOG.info(
         "kill {} engaged by {}: outcome={} database={}",
         e.killId(),
@@ -118,11 +135,19 @@ class AdminController {
             .put("kill_id", e.killId())
             .put("outcome", e.outcome())
             .put("database", e.database())
+            // N-1: the latch is held in memory either way; its local persistence is separate.
+            .put("latch", "HELD_IN_MEMORY")
+            .put("latch_persistence", e.latchPersistence())
+            .put("deduplicated", e.deduplicated())
+            .put("containment", e.containment())
             .put("latched_at", e.latchedAt().toString())
             .put("authorized_from", operator.get().source().name());
     e.generation().ifPresent(g -> answer.put("kill_generation", g));
     e.engagedAt().ifPresent(t -> answer.put("engaged_at", t.toString()));
-    int status = "NO_SUCH_RUN".equals(e.outcome()) ? 404 : 202;
+    int status =
+        "NO_SUCH_RUN".equals(e.outcome())
+            ? 404
+            : "REFUSED_SCOPE_CONFLICT".equals(e.database()) ? 409 : 202;
     return json(status, answer.build());
   }
 
@@ -313,14 +338,18 @@ class AdminController {
   }
 
   /** The verified operator, or the refusal to answer with. */
-  private record Auth(String issuer, String subject, Optional<ResponseEntity<byte[]>> refusal) {}
+  private record Auth(
+      String issuer,
+      String subject,
+      VerifiedToken token,
+      Optional<ResponseEntity<byte[]>> refusal) {}
 
   private Auth authenticate(HttpServletRequest request, byte[] body) {
     if (api.verifier().isEmpty()) {
-      return new Auth(null, null, Optional.of(error(503, "NOT_CONFIGURED")));
+      return new Auth(null, null, null, Optional.of(error(503, "NOT_CONFIGURED")));
     }
     if (body.length > MAX_BYTES) {
-      return new Auth(null, null, Optional.of(error(413, "DOCUMENT_TOO_LARGE")));
+      return new Auth(null, null, null, Optional.of(error(413, "DOCUMENT_TOO_LARGE")));
     }
     String authorization = request.getHeader("Authorization");
     String token =
@@ -337,10 +366,10 @@ class AdminController {
               request.getRequestURI(),
               body,
               api.clock().instant());
-      return new Auth(verified.issuer(), verified.subject(), Optional.empty());
+      return new Auth(verified.issuer(), verified.subject(), verified, Optional.empty());
     } catch (IdentityRejectedException e) {
       LOG.warn("supervisor rejected an operator identity: {}", e.rejection());
-      return new Auth(null, null, Optional.of(error(401, "UNAUTHENTICATED")));
+      return new Auth(null, null, null, Optional.of(error(401, "UNAUTHENTICATED")));
     }
   }
 

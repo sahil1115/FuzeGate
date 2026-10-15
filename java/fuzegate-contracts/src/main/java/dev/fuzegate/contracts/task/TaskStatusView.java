@@ -23,8 +23,11 @@ import java.time.Instant;
  * @param contractVersion current contract version
  * @param environment the contract's environment
  * @param expiresAt end of the contract's validity window
- * @param acceptsActions whether the task is ACTIVE and inside its validity window now (a report;
- *     every proposal is decided again)
+ * @param acceptsActions whether the task is ACTIVE and inside its validity window AND the caller's
+ *     authority held when the broker observed it for this response (its workload and run are
+ *     active; its tenant is LIVE with a kill lease current at that generation; no restore fence).
+ *     An advisory observation, never a grant: a later change is not reflected, every proposal is
+ *     decided again, and the lifecycle state is reported unchanged by a kill
  */
 public record TaskStatusView(
     TaskId taskId,
@@ -46,7 +49,10 @@ public record TaskStatusView(
           .required(
               "accepts_actions",
               Types.bool(
-                  "ACTIVE and inside its validity window now; every proposal is re-decided."))
+                  "ACTIVE, inside its validity window, and authority held when observed for this"
+                      + " response (workload and run active; tenant live with a current kill lease;"
+                      + " no restore fence). Advisory, not a grant: later changes are not"
+                      + " reflected and every proposal is re-decided."))
           .build();
 
   public TaskStatusView {

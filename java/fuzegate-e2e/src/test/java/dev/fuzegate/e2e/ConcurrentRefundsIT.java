@@ -495,8 +495,20 @@ class ConcurrentRefundsIT {
     assertThat(world.accountsOverLimit()).isZero();
   }
 
+  /**
+   * AT-NET-02, adapted for LUW-P2. Before P2 this test let two requests for the same order reserve
+   * before either sent, so the provider's If-Match version was the only thing that stopped the
+   * second write (VERSION_MISMATCH). With P2 the second request cannot reserve while the first
+   * holds its order and payment claims, so that provider-side path is no longer reachable through
+   * the broker (it stays covered where the executor and provider are tested directly). The subject,
+   * two concurrent requests for one order taking effect once, is kept and made deterministic: the
+   * first reaches its send and is held there, the second is attempted meanwhile and is denied at
+   * reservation, then the first sends. The provider records exactly one refund, the ledger consumes
+   * exactly the winner's amount and holds nothing afterwards.
+   */
   @Test
   @Tag("AT-NET-02")
+  @Tag("AT-P2-03b")
   void concurrentConditionalWritesToOneOrderTakeEffectOnce() throws Exception {
     B2World world = new B2World("conditional", B2World.onlyBinding(Map.of()));
     Path bundles = world.baselineBundles();
@@ -504,39 +516,52 @@ class ConcurrentRefundsIT {
     RefundWorker w2 = worker("worker-2", world, bundles);
     List<String> orders = world.orders(1, 5_000);
     TaskContract task = world.task(orders, B2World.ceilings(10_000, 5_000, 10, 10));
-    // Both resolve the same order version and reserve before either sends.
-    CyclicBarrier bothReserved = new CyclicBarrier(2);
-    Runnable gate =
+    java.util.concurrent.CountDownLatch atSend = new java.util.concurrent.CountDownLatch(1);
+    java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+    w1.beforeSend =
         () -> {
           try {
-            bothReserved.await(60, TimeUnit.SECONDS);
-          } catch (Exception e) {
+            atSend.countDown();
+            if (!release.await(60, TimeUnit.SECONDS)) {
+              throw new IllegalStateException("send never released");
+            }
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
           }
         };
-    w1.beforeSend = gate;
-    w2.beforeSend = gate;
-    List<Attempt> attempts =
-        race(
-            List.of(
-                () ->
-                    w1.attempt(task, "run-cw-1", orders.get(0), 2_000, "idem-" + UUID.randomUUID()),
-                () ->
-                    w2.attempt(
-                        task, "run-cw-2", orders.get(0), 2_500, "idem-" + UUID.randomUUID())));
+    java.util.concurrent.ExecutorService pool =
+        java.util.concurrent.Executors.newSingleThreadExecutor();
+    List<Attempt> attempts;
+    try {
+      java.util.concurrent.Future<Attempt> first =
+          pool.submit(
+              () ->
+                  w1.attempt(task, "run-cw-1", orders.get(0), 2_000, "idem-" + UUID.randomUUID()));
+      assertThat(atSend.await(60, TimeUnit.SECONDS)).as("the first reached its send").isTrue();
+      Attempt second =
+          w2.attempt(task, "run-cw-2", orders.get(0), 2_500, "idem-" + UUID.randomUUID());
+      release.countDown();
+      attempts = List.of(first.get(60, TimeUnit.SECONDS), second);
+    } finally {
+      release.countDown();
+      pool.shutdownNow();
+    }
     List<Map<String, Object>> provider = world.providerRefunds(orders);
     world.evidence(
-        "conditional", evidence("2 sends with the same If-Match version", attempts, provider));
+        "conditional",
+        evidence("2 requests for one order, the first held at its send", attempts, provider));
 
     assertThat(count(attempts, Stage.SUCCEEDED)).isEqualTo(1);
     assertThat(attempts)
-        .filteredOn(a -> a.stage() == Stage.NO_EFFECT)
+        .filteredOn(a -> a.stage() == Stage.BUDGET_DENIED)
         .singleElement()
         .extracting(Attempt::detail)
-        .isEqualTo("VERSION_MISMATCH");
+        .isEqualTo("TARGET_REFUND_UNRESOLVED");
     providerMatches(attempts, provider);
     Attempt winner =
         attempts.stream().filter(a -> a.stage() == Stage.SUCCEEDED).findFirst().orElseThrow();
+    assertThat(provider).hasSize(1);
     assertThat(world.accountSum(task, "MONEY_MINOR_UNITS", "consumed_amount"))
         .isEqualTo(winner.minor());
     assertThat(world.accountSum(task, "MONEY_MINOR_UNITS", "reserved_amount")).isZero();
@@ -616,12 +641,23 @@ class ConcurrentRefundsIT {
         broker,
         "insert into fuzegate.side_effect_ledger (action_id, reservation_id, tenant_id,"
             + " root_task_id, task_id, contract_version, run_id, principal_id, workload_id,"
-            + " operation, effect_class, capabilities, recipient_digest, amount_minor, currency,"
-            + " records, irreversible, status) select action_id, reservation_id, tenant_id,"
-            + " root_task_id, task_id, contract_version, run_id, principal_id, workload_id,"
-            + " 'refund.create', 'MONEY_MOVEMENT', ARRAY['SPEND_MONEY'], ?, 1000, 'USD', 1, true,"
+            + " operation, effect_class, capabilities, destination_id, recipient_digest,"
+            + " amount_minor, currency, records, irreversible, status) select action_id,"
+            + " reservation_id, tenant_id, root_task_id, task_id, contract_version, run_id,"
+            + " principal_id, workload_id, 'refund.create', 'MONEY_MOVEMENT',"
+            + " ARRAY['SPEND_MONEY'], 'dest-synthetic-payments', ?, 1000, 'USD', 1, true,"
             + " 'RESERVED' from fuzegate.reservations where reservation_id = ?",
         SampleContracts.ZERO_DIGEST.value(),
+        reservation);
+    // LUW-P2 (R1): a refund reservation commits only with its two target claims (V26).
+    String suffix = UUID.randomUUID().toString().substring(0, 12);
+    B2World.exec(
+        broker,
+        "select fuzegate.claim_refund_targets(r.reservation_id, r.action_id, r.tenant_id,"
+            + " 'dest-synthetic-payments', ?, ?) from fuzegate.reservations r"
+            + " where r.reservation_id = ?",
+        "order-raw-" + suffix,
+        "pay-raw-" + suffix,
         reservation);
   }
 

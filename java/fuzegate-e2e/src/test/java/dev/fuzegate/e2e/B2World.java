@@ -15,10 +15,10 @@ import dev.fuzegate.domain.budget.BudgetPolicy;
 import dev.fuzegate.domain.budget.PilotBudget;
 import dev.fuzegate.testing.DbRole;
 import dev.fuzegate.testing.PostgresFixture;
+import dev.fuzegate.testing.evidence.EvidenceArchive;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -49,11 +49,17 @@ final class B2World {
 
   static final String TENANT = SampleContracts.TENANT.value();
   static final String CUSTOMER_A = "cust-A";
+
+  /**
+   * Root of this module's test evidence. Each world writes into its own fresh attempt directory,
+   * {@code <campaign>/<invocation>/<world>/attempt-<n>/} (see {@link EvidenceArchive}).
+   */
   static final Path EVIDENCE = Path.of("target", "b2-evidence");
 
   final Pipeline p = Pipeline.shared();
   final String name;
   final String database;
+  private EvidenceArchive archive;
 
   /**
    * A scenario database with the pilot budget for tenant-acme, where {@code overrides} (keys
@@ -78,6 +84,16 @@ final class B2World {
         "insert into fuzegate.budget_settings (tenant_id, reservation_ttl_seconds,"
             + " max_consecutive_no_progress) values (?, 300, 100)",
         TENANT);
+  }
+
+  /**
+   * TEST-ONLY (LUW-P2 R2): adopts a database made by {@code PostgresFixture.databaseAtVersion}, so
+   * the same trusted fixtures can build state at an older schema before a real upgrade. No budget
+   * policy is written; the caller writes only what that schema needs.
+   */
+  B2World(String name, String existingDatabase) {
+    this.name = name;
+    this.database = existingDatabase;
   }
 
   /** Lifts every company limit except those named, so a scenario isolates one dimension. */
@@ -399,19 +415,30 @@ final class B2World {
 
   // -------------------------------------------------------------------------------- evidence
 
-  /** Writes the scenario's evidence (which operation won each race, fault schedules). */
-  void evidence(String scenario, Map<String, Object> content) {
+  /**
+   * Writes the scenario's evidence (which operation won each race, fault schedules) as {@code
+   * <scenario>.json} in this world's own attempt directory. Files are created new: writing the same
+   * scenario twice fails instead of replacing earlier bytes. The attempt is sealed with the test's
+   * outcome when the test ends.
+   */
+  synchronized void evidence(String scenario, Map<String, Object> content) {
     try {
-      Files.createDirectories(EVIDENCE);
+      if (archive == null) {
+        archive = EvidenceArchive.openFromSystemProperties(EVIDENCE, name);
+      }
       String json =
           tools.jackson.databind.json.JsonMapper.builder()
               .build()
               .writerWithDefaultPrettyPrinter()
               .writeValueAsString(content);
-      Files.writeString(
-          EVIDENCE.resolve(name + "-" + scenario + ".json"), json, StandardCharsets.UTF_8);
+      archive.write(scenario + ".json", json.getBytes(StandardCharsets.UTF_8));
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
+  }
+
+  /** This world's attempt directory, once evidence has been written (for evidence consumers). */
+  synchronized Optional<Path> evidenceDirectory() {
+    return Optional.ofNullable(archive).map(EvidenceArchive::directory);
   }
 }

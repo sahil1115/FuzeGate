@@ -249,15 +249,24 @@ class IdempotencyRecordsIT {
           owner,
           "insert into fuzegate.side_effect_ledger (action_id, reservation_id, tenant_id,"
               + " root_task_id, task_id, contract_version, run_id, principal_id, workload_id,"
-              + " operation, effect_class, capabilities, recipient_digest, records, irreversible,"
-              + " status) values (?, ?, 'tenant-acme', ?, ?, 1, 'run-1', 'user-1', 'wl-a',"
-              + " 'refund.create', 'MONEY_MOVEMENT', ARRAY['SPEND_MONEY'], ?, 1, true,"
-              + " 'RESERVED')",
+              + " operation, effect_class, capabilities, destination_id, recipient_digest,"
+              + " records, irreversible, status) values (?, ?, 'tenant-acme', ?, ?, 1, 'run-1',"
+              + " 'user-1', 'wl-a', 'refund.create', 'MONEY_MOVEMENT', ARRAY['SPEND_MONEY'],"
+              + " 'dest-synthetic-payments', ?, 1, true, 'RESERVED')",
           actionId,
           reservation,
           taskId,
           taskId,
           DIGEST);
+      // LUW-P2 (R1): a refund reservation commits only with its two target claims (V26).
+      exec(
+          owner,
+          "select fuzegate.claim_refund_targets(?, ?, 'tenant-acme', 'dest-synthetic-payments',"
+              + " ?, ?)",
+          reservation,
+          actionId,
+          "order-it-" + UUID.randomUUID().toString().substring(0, 12),
+          "pay-it-" + UUID.randomUUID().toString().substring(0, 12));
       for (String dimension : new String[] {"TASK", "ROOT_LINEAGE"}) {
         exec(
             owner,

@@ -197,7 +197,7 @@ final class DispatchHarness implements AutoCloseable {
             new ApprovalService.Settings(Duration.ofMinutes(15), 100, 100));
     this.credentialFile = Files.createTempFile("fuzegate-p8-provider", ".key");
     Files.writeString(credentialFile, world.p.executorProviderKey, StandardCharsets.US_ASCII);
-    if (killSwitch) {
+    if (killSwitch && FIXTURE_LEASES) {
       renewLeases();
       var _ =
           leaseTicks.scheduleWithFixedDelay(
@@ -217,6 +217,15 @@ final class DispatchHarness implements AutoCloseable {
   }
 
   // ------------------------------------------------------------------------------ kill leases
+
+  /**
+   * TEST-ONLY (local demo, ADR-0021 note): {@code false} turns the kill-lease fixture off entirely,
+   * so that a separate supervisor process is the only lease renewer. Unset, it is on as before.
+   */
+  static final String FIXTURE_LEASES_PROPERTY = "fuzegate.test.fixture-leases";
+
+  private static final boolean FIXTURE_LEASES =
+      !"false".equals(System.getProperty(FIXTURE_LEASES_PROPERTY));
 
   /**
    * TEST-ONLY kill-lease fixture (Phase 11): renews every LIVE tenant's lease at its current
@@ -488,11 +497,21 @@ final class DispatchHarness implements AutoCloseable {
   }
 
   static MutableStateBinding state(Prepared prepared, PolicyRef policy, long generation) {
+    return state(prepared, policy, 0, generation);
+  }
+
+  static MutableStateBinding state(
+      Prepared prepared, PolicyRef policy, long killGeneration, long generation) {
     return new MutableStateBinding(
-        prepared.resolved().resourceVersions(), policy, 0, 0, generation);
+        prepared.resolved().resourceVersions(), policy, 0, killGeneration, generation);
   }
 
   static ApprovalEnvelope approvalEnvelope(Prepared prepared, PolicyRef policy, long generation) {
+    return approvalEnvelope(prepared, policy, 0, generation);
+  }
+
+  static ApprovalEnvelope approvalEnvelope(
+      Prepared prepared, PolicyRef policy, long killGeneration, long generation) {
     ResolvedAction action = prepared.action();
     ApprovalRequirement requirement =
         ApprovalRequirement.of(List.of(ApprovalFixture.PRIVILEGED), action.effect()).orElseThrow();
@@ -501,7 +520,7 @@ final class DispatchHarness implements AutoCloseable {
         action.actionDigest(),
         action.identity(),
         action.task(),
-        state(prepared, policy, generation),
+        state(prepared, policy, killGeneration, generation),
         new EffectCeiling(
             action.effect().maxAmount(),
             action.effect().maxRecords(),
@@ -576,6 +595,12 @@ final class DispatchHarness implements AutoCloseable {
     }
   }
 
+  /**
+   * TEST-ONLY: the tenant kill generation new refunds are bound to (0 unless a test moved the
+   * tenant's kill state, for example a kill and a human recovery).
+   */
+  long killGeneration;
+
   /** A refund of the harness run, awaiting approval (see {@link Pending}). */
   Pending pending(TaskContract task, String order, long minor) throws SQLException {
     return pending(task, RUN, order, minor);
@@ -589,7 +614,7 @@ final class DispatchHarness implements AutoCloseable {
     }
     PolicyDecision policyDecision = prepared.decision().orElseThrow();
     ApprovalEnvelope envelope =
-        approvalEnvelope(prepared, policyDecision.policy().orElseThrow(), 2);
+        approvalEnvelope(prepared, policyDecision.policy().orElseThrow(), killGeneration, 2);
     String approvalId =
         approvals
             .open(
@@ -753,7 +778,7 @@ final class DispatchHarness implements AutoCloseable {
             prepared.action().actionDigest(),
             new TenantId(B2World.TENANT),
             prepared.action().task(),
-            state(prepared, policy, 2),
+            state(prepared, policy, killGeneration, 2),
             executor,
             new ReservationId(reservation),
             grant,
