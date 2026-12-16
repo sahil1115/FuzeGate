@@ -52,3 +52,8 @@ pinned container. Run `python scripts/dev.py --help` for the command list.
 ## Documentation
 
 Design documentation is maintained outside this repository.
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE). Copyright 2026 Sahil. See
+[NOTICE](NOTICE) and [CONTRIBUTORS.md](CONTRIBUTORS.md).
