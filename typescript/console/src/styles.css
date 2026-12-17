@@ -61,7 +61,16 @@ body {
 
 .who {
   margin: 0 0 0 auto;
-  font-size: 0.9rem;
+  font-size: 0.8rem;
+  max-width: 34rem;
+  text-align: right;
+  opacity: 0.9;
+}
+
+.shell > header button {
+  background: transparent;
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.7);
 }
 
 .skip {
@@ -375,4 +384,145 @@ table.budget tr.exhausted td:last-child {
   font-weight: 600;
   padding: 0.5rem 1rem;
   text-align: center;
+}
+
+/* Approval decision workspace: summary first, the checks beside the decision, bindings after. */
+.decision-summary {
+  background: var(--fg-panel);
+  border: 1px solid var(--fg-line);
+  border-top: 6px solid var(--fg-brand);
+  border-radius: 6px;
+  padding: 0.85rem 1.25rem 1rem;
+  margin: 0 0 1rem;
+}
+.decision-summary h1 {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--fg-muted);
+  margin: 0 0 0.25rem;
+}
+.ask {
+  font-size: clamp(1.5rem, 1.1rem + 1.6vw, 2.1rem);
+  font-weight: 600;
+  line-height: 1.15;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ask strong {
+  font-weight: 800;
+}
+.ask-target {
+  font-size: 1.05rem;
+  margin: 0.35rem 0 0.75rem;
+  overflow-wrap: anywhere;
+}
+ul.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.chip {
+  border: 1px solid var(--fg-line);
+  border-radius: 999px;
+  background: var(--fg-bg);
+  padding: 0.15rem 0.7rem;
+  font-size: 0.875rem;
+}
+.chip.alarm {
+  border-color: var(--fg-alarm);
+  background: #fdecec;
+  color: var(--fg-alarm);
+  font-weight: 700;
+}
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: 1.5rem;
+}
+.ws-checks > .preview > .panel:first-child,
+.ws-checks > .panel:first-child {
+  margin-top: 0;
+}
+.ws-rail > .panel {
+  border-left-width: 1px;
+  border-top: 6px solid var(--fg-ok);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(20, 24, 31, 0.08);
+}
+.ws-rail .note,
+.ws-rail .hints {
+  font-size: 0.875rem;
+}
+.ws-rail .typed input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+.ws-rail .actions {
+  flex-direction: column;
+}
+.ws-rail .actions button {
+  width: 100%;
+  padding: 0.65rem 1rem;
+  font-weight: 700;
+}
+.ws-rail .actions button.deny {
+  background: #fff;
+  color: var(--fg-alarm);
+}
+.binds {
+  font-size: 0.85rem;
+}
+.group-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+  border-top: 1px solid var(--fg-line);
+  margin: 1.5rem 0 0;
+  padding-top: 1rem;
+}
+.ws-details .panel {
+  border-left-width: 3px;
+}
+@media (min-width: 64rem) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr) minmax(20rem, 24rem);
+    grid-template-areas: 'checks rail' 'details rail';
+    align-items: start;
+  }
+  .ws-checks {
+    grid-area: checks;
+  }
+  .ws-details {
+    grid-area: details;
+  }
+  .ws-rail {
+    grid-area: rail;
+    position: sticky;
+    top: 1rem;
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+  }
+  .ws-rail > .panel:first-child {
+    margin-top: 0;
+  }
+}
+@media (max-width: 40rem) {
+  .shell > header ul {
+    flex-wrap: wrap;
+    gap: 0.25rem 0.9rem;
+  }
+  .who {
+    margin-left: 0;
+    text-align: left;
+  }
+  .field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
 }

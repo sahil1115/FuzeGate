@@ -204,6 +204,24 @@ test('accessibility: the approval page has no serious or critical axe violations
   expect(serious.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
 });
 
+test('[AT-UI-02] on a desktop screen the decision is in the first view beside the exact action, and stays there', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await installBackend(page, { [`GET ${APPROVAL}`]: approvalDoc(REFUND_PREVIEW) });
+  await page.goto('/#/approvals/apr-1');
+  const approve = page.getByRole('button', { name: 'Approve this exact action' });
+  await expect(approve).toBeInViewport();
+  await expect(page.getByLabel(/Type the Target exactly/)).toBeInViewport();
+  await expect(page.locator('p.headline')).toBeInViewport();
+  // Scrolled down to the technical bindings, the decision panel is still in view.
+  await page.getByRole('region', { name: 'Policy and risk' }).scrollIntoViewIfNeeded();
+  await expect(approve).toBeInViewport();
+  // On a phone the decision follows the key checks and precedes the bindings.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const y = async (name: string) => (await page.getByRole('region', { name }).boundingBox())?.y ?? NaN;
+  expect(await y('Unverified agent rationale')).toBeLessThan(await y('Your decision'));
+  expect(await y('Your decision')).toBeLessThan(await y('Policy and risk'));
+});
+
 test('[AT-SETUP-09] the production build has no setup-draft route, link or code', async ({ page }) => {
   // Signed in and signed out: #/setup falls back like any unknown route; nothing names the draft.
   for (const signedIn of [true, false]) {

@@ -6,7 +6,7 @@ boundary. The customer can test that identified bypass routes are blocked.**
 FuzeGate is an agent action authorization and containment plane. Its trusted core is Java; Python
 covers SDKs, AI integrations and adversarial tooling; TypeScript/React covers the console and TS SDK.
 
-> **Status (v0.2.1): local pilot core, approval console and synthetic demo.** Verified locally against
+> **Status (v0.2.2): local pilot core, approval console and synthetic demo.** Verified locally against
 > real PostgreSQL with synthetic tenants, a synthetic refund provider and a development identity
 > provider. Not production-ready: no real provider adapters, no production IdP, secret store or
 > evidence retention, and no deployment target. Public sensitive dispatch and `model.generate` stay
@@ -43,6 +43,15 @@ preview's synthetic backend.
 votes and time left, and offers the next request waiting for you. There is no bulk approval.
 
 ![Approval inbox](assets/screenshots/approval-inbox.png)
+
+**Decision workspace.** An approval opens with the request in one line and its risks as chips:
+time left, irreversible, over the task budget, tier and MFA, votes. The checks (the exact action,
+other unresolved refunds for the order, task budget and the agent's unverified rationale) sit
+beside the decision, which stays in view while you read. Policy, identity and digest bindings
+follow below. Your decision still binds the server's preview digest, and the typed confirmations
+are unchanged.
+
+![Approval decision workspace](assets/screenshots/approval-workspace.png)
 
 **Task budget before you approve.** A refund request shows how much of the task's limits is used
 or held, including holds from refunds whose outcome is UNKNOWN. It also says whether approving

@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { consoleApi } from '../api/console';
-import type { JsonObject } from '../api/http';
-import { bool, num, obj, objects, optNum, optObj, optStr, str } from '../api/json';
+import type { Json, JsonObject } from '../api/http';
+import { bool, money, num, obj, objects, optNum, optObj, optStr, str } from '../api/json';
 import {
   describeRemaining,
   nextWaiting,
@@ -21,7 +21,7 @@ import { describe, Empty, ErrorState, Loading, useLoad } from '../components/Sta
 import { approvalRequirement, PreviewView } from './PreviewView';
 import { PriorRefundNoticeView } from './PriorRefundNotice';
 import { ApprovalBudget } from './TaskBudget';
-import type { PendingRefund } from '../api/taskBudget';
+import { readTaskBudget, refundOutlook, type PendingRefund } from '../api/taskBudget';
 
 const TYPED_LABELS: Record<string, string> = {
   TARGET: 'Target',
@@ -393,9 +393,135 @@ function pendingRefund(preview: JsonObject): PendingRefund | null {
   return { minor, currency, durable, irreversible: durable && preview['reversibility'] !== 'REVERSIBLE' };
 }
 
+/**
+ * The request in one line, built from the trusted preview: what would happen and to what. It is
+ * a reading aid only; the exact-action section below remains the full record the decision binds.
+ */
+function askParts(preview: JsonObject): { lead: string; subject: string; detail?: string } | null {
+  try {
+    const operation = str(preview, 'operation');
+    if (operation === 'refund.create') {
+      const target = obj(preview, 'target');
+      return {
+        lead: 'Refund',
+        subject: money(obj(preview, 'amount')),
+        detail: `Order ${str(target, 'order_id')} · customer ${str(target, 'customer_id')}`,
+      };
+    }
+    if (operation === 'customer.reply') {
+      return {
+        lead: 'Reply to ticket',
+        subject: str(obj(preview, 'target'), 'ticket_id'),
+        detail: `Template ${str(preview, 'template_id')}`,
+      };
+    }
+    return { lead: '', subject: operation };
+  } catch {
+    return null;
+  }
+}
+
+function Ask({ preview }: { preview: JsonObject }) {
+  const parts = askParts(preview);
+  if (parts === null) {
+    return <p className="ask-target">Summary unavailable; review the exact action below.</p>;
+  }
+  return (
+    <>
+      <p className="ask">
+        {parts.lead !== '' ? `${parts.lead} ` : null}
+        <strong>
+          <SafeText text={parts.subject} />
+        </strong>
+      </p>
+      {parts.detail !== undefined ? (
+        <p className="ask-target">
+          <SafeText text={parts.detail} />
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+type BudgetChip = 'fits' | 'exceeds' | 'currency' | null;
+
+/**
+ * The advisory budget outlook for an open refund, as one word for the summary; null when there is
+ * nothing to say or the budget could not be read (never shown as "fits"). The Task budget section
+ * carries the figures and the reasons.
+ */
+function budgetChip(raw: Json | undefined, refund: PendingRefund | null): BudgetChip {
+  if (refund === null) return null;
+  const budget = readTaskBudget(raw);
+  if (budget === null) return null;
+  return refundOutlook(budget, refund).kind;
+}
+
+/** Status, risk and progress as chips, so the request can be judged before reading the detail. */
+function RequestFacts({
+  approval,
+  preview,
+  actionId,
+  budget,
+  now,
+}: {
+  approval: JsonObject;
+  preview: JsonObject;
+  actionId: string;
+  budget: BudgetChip;
+  now: number;
+}) {
+  const status = str(approval, 'status');
+  let requirement: ReturnType<typeof approvalRequirement> | null;
+  try {
+    requirement = approvalRequirement(preview);
+  } catch {
+    requirement = null;
+  }
+  const irreversible = (optStr(preview, 'reversibility') ?? '').includes('IRREVERSIBLE');
+  return (
+    <ul className="chips" aria-label="Request facts">
+      <li className="chip">
+        <Status value={status} />
+      </li>
+      {status === 'PENDING' ? (
+        <li className="chip">
+          <TimeLeft approval={approval} now={now} />
+        </li>
+      ) : null}
+      {irreversible ? <li className="chip alarm">Cannot be undone</li> : null}
+      {budget === 'exceeds' ? <li className="chip alarm">Over the task budget</li> : null}
+      {budget === 'currency' ? <li className="chip alarm">Not in the task budget currency</li> : null}
+      {budget === 'fits' ? <li className="chip">Within the task budget</li> : null}
+      {requirement !== null ? (
+        <li className="chip">
+          Tier <SafeText text={requirement.tier} />
+          {requirement.mfa ? ' · MFA required' : ''}
+        </li>
+      ) : null}
+      <li className="chip">
+        {voteCount(approval)} of {optNum(approval, 'approvals_required') ?? '?'} approvals
+      </li>
+      <li className="chip">
+        Action{' '}
+        <RouteLink area="actions" id={actionId}>
+          <SafeText text={actionId} />
+        </RouteLink>
+      </li>
+    </ul>
+  );
+}
+
+/**
+ * The approver's decision workspace. The request summary comes first; the checks an approver
+ * needs (the exact action, other unresolved refunds, task budget, agent rationale) sit beside the
+ * decision, which stays in view on wide screens; the technical bindings follow. On narrow screens
+ * the order is summary, checks, decision, bindings. Every section the server sent is still shown.
+ */
 export function ApprovalDetail({ id, principal = null }: { id: string; principal?: string | null }) {
   const [loaded, reload] = useLoad(() => consoleApi.approval(id), `approval:${id}`);
   const [outcome, setOutcome] = useState<string | null>(null);
+  const now = useNow();
   if (loaded.state === 'loading') return <Loading what="the approval request" />;
   if (loaded.state === 'error') return <ErrorState error={loaded.error} onRetry={reload} />;
   const doc = loaded.data;
@@ -413,90 +539,116 @@ export function ApprovalDetail({ id, principal = null }: { id: string; principal
   const status = str(approval, 'status');
   const rationale = optObj(approval, 'unverified_agent_rationale');
   const task = obj(doc, 'task');
+  const actionId = str(doc, 'action_id');
   const open = status === 'PENDING' && !bool(freshness, 'reapproval_required');
+  const refund = open ? pendingRefund(preview) : null;
   return (
-    <div>
-      <h1 tabIndex={-1}>
-        Approval <SafeText text={id} />
-      </h1>
-      <dl className="summary">
-        <Field label="Status">
-          <Status value={status} />
-        </Field>
-        <Field label="Expires">
-          <SafeText text={str(approval, 'expires_at')} />
-        </Field>
-        <Field label="Votes">
-          {objects(approval, 'votes').length} of {num(approval, 'approvals_required')} required
-        </Field>
-        <Field label="Action">
-          <RouteLink area="actions" id={str(doc, 'action_id')}>
-            <SafeText text={str(doc, 'action_id')} />
-          </RouteLink>
-        </Field>
-      </dl>
+    <div className="workspace-page">
+      <div className="decision-summary">
+        <h1 tabIndex={-1}>
+          Approval <SafeText text={id} />
+        </h1>
+        <Ask preview={preview} />
+        <RequestFacts
+          approval={approval}
+          preview={preview}
+          actionId={actionId}
+          budget={budgetChip(task['budget'], refund)}
+          now={now}
+        />
+      </div>
       <Freshness freshness={freshness} />
-      <PriorRefundNoticeView raw={doc['prior_refund_notice']} refund={str(preview, 'operation') === 'refund.create'} />
       {outcome !== null ? (
         <div className="banner ok" role="status">
           <p>{outcome}</p>
           <NextRequest current={id} principal={principal} />
         </div>
       ) : null}
-      <Section title="Current task state">
-        <dl>
-          <Field label="Lifecycle">
-            <Status value={optStr(task, 'lifecycle_state') ?? 'UNAVAILABLE'} />
-          </Field>
-          <Field label="Current contract version">
-            {task['contract_version'] === undefined ? 'unavailable' : num(task, 'contract_version')}
-          </Field>
-          <Field label="Preview still bound to the current task">
-            {bool(freshness, 'task_current') ? 'yes' : <Status value="NOT_CURRENT" />}
-          </Field>
-        </dl>
-      </Section>
-      <ApprovalBudget raw={task['budget']} refund={open ? pendingRefund(preview) : null} />
-      <PreviewView preview={preview} digest={digest} />
-      <Section title="Unverified agent rationale" tone="untrusted">
-        <p className="note">
-          Written by the agent. FuzeGate did not verify it and it grants nothing. Links and markup
-          in it are shown as plain text.
-        </p>
-        {rationale !== undefined ? (
-          <SafeText text={str(rationale, 'text')} block />
-        ) : (
-          <Empty>The agent gave no rationale.</Empty>
-        )}
-      </Section>
-      {open ? (
-        <DecisionForm
-          approvalId={id}
-          previewDigest={digest}
-          preview={preview}
-          hints={obj(doc, 'caller_hints')}
-          onDecided={(message) => {
-            setOutcome(message);
-            reload();
-          }}
-        />
-      ) : (
-        <Section title="Decision">
-          <p>
-            No decision can be recorded on this request (status <Status value={status} />
-            {optStr(approval, 'status_reason') !== undefined ? (
-              <>
-                , <SafeText text={optStr(approval, 'status_reason') ?? ''} />
-              </>
-            ) : null}
-            ). There is no override.
+      <div className="workspace">
+        <div className="ws-checks">
+          <PreviewView preview={preview} digest={digest} part="action" />
+          <PriorRefundNoticeView
+            raw={doc['prior_refund_notice']}
+            refund={str(preview, 'operation') === 'refund.create'}
+          />
+          <ApprovalBudget raw={task['budget']} refund={refund} />
+          <Section title="Unverified agent rationale" tone="untrusted">
+            <p className="note">
+              Written by the agent. FuzeGate did not verify it and it grants nothing. Links and markup
+              in it are shown as plain text.
+            </p>
+            {rationale !== undefined ? (
+              <SafeText text={str(rationale, 'text')} block />
+            ) : (
+              <Empty>The agent gave no rationale.</Empty>
+            )}
+          </Section>
+        </div>
+        <div className="ws-rail">
+          {open ? (
+            <DecisionForm
+              approvalId={id}
+              previewDigest={digest}
+              preview={preview}
+              hints={obj(doc, 'caller_hints')}
+              onDecided={(message) => {
+                setOutcome(message);
+                reload();
+              }}
+            />
+          ) : (
+            <Section title="Decision">
+              <p>
+                No decision can be recorded on this request (status <Status value={status} />
+                {optStr(approval, 'status_reason') !== undefined ? (
+                  <>
+                    , <SafeText text={optStr(approval, 'status_reason') ?? ''} />
+                  </>
+                ) : null}
+                ). There is no override.
+              </p>
+              {outcome === null ? <NextRequest current={id} principal={principal} /> : null}
+            </Section>
+          )}
+          <p className="note binds">
+            Your decision binds preview digest <Digest value={digest} />
           </p>
-          {outcome === null ? <NextRequest current={id} principal={principal} /> : null}
-        </Section>
-      )}
-      <p className="note">
-        Preview digest: <Digest value={digest} />
-      </p>
+        </div>
+        <div className="ws-details">
+          <h2 className="group-title">Technical bindings</h2>
+          <p className="note">
+            What the server bound into this request. The server checks your decision against all
+            of it again.
+          </p>
+          <Section title="Request record">
+            <dl>
+              <Field label="Status">
+                <Status value={status} />
+              </Field>
+              <Field label="Expires">
+                <SafeText text={str(approval, 'expires_at')} />
+              </Field>
+              <Field label="Votes">
+                {objects(approval, 'votes').length} of {num(approval, 'approvals_required')} required
+              </Field>
+            </dl>
+          </Section>
+          <Section title="Current task state">
+            <dl>
+              <Field label="Lifecycle">
+                <Status value={optStr(task, 'lifecycle_state') ?? 'UNAVAILABLE'} />
+              </Field>
+              <Field label="Current contract version">
+                {task['contract_version'] === undefined ? 'unavailable' : num(task, 'contract_version')}
+              </Field>
+              <Field label="Preview still bound to the current task">
+                {bool(freshness, 'task_current') ? 'yes' : <Status value="NOT_CURRENT" />}
+              </Field>
+            </dl>
+          </Section>
+          <PreviewView preview={preview} digest={digest} part="bindings" />
+        </div>
+      </div>
     </div>
   );
 }

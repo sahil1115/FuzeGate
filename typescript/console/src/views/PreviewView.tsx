@@ -237,21 +237,40 @@ function Reply({ preview }: { preview: JsonObject }) {
   );
 }
 
-export function PreviewView({ preview, digest }: { preview: JsonObject; digest: string }) {
+/**
+ * The trusted preview. `part` lets the approval workspace show the exact action beside the
+ * decision and the technical bindings further down; together the parts render everything.
+ */
+export function PreviewView({
+  preview,
+  digest,
+  part = 'all',
+}: {
+  preview: JsonObject;
+  digest: string;
+  part?: 'all' | 'action' | 'bindings';
+}) {
   const operation = str(preview, 'operation');
   const rest: JsonObject = {};
   for (const [k, v] of Object.entries(preview)) {
     if (!SHOWN.has(k)) rest[k] = v;
   }
+  const action =
+    part === 'bindings' ? null : (
+      <>
+        {operation === 'refund.create' ? <Refund preview={preview} /> : null}
+        {operation === 'customer.reply' ? <Reply preview={preview} /> : null}
+        {operation !== 'refund.create' && operation !== 'customer.reply' ? (
+          <Section title={`Exact action: ${operation}`} tone="trusted">
+            <JsonTree value={preview} label="Preview" />
+          </Section>
+        ) : null}
+      </>
+    );
+  if (part === 'action') return <div className="preview">{action}</div>;
   return (
     <div className="preview">
-      {operation === 'refund.create' ? <Refund preview={preview} /> : null}
-      {operation === 'customer.reply' ? <Reply preview={preview} /> : null}
-      {operation !== 'refund.create' && operation !== 'customer.reply' ? (
-        <Section title={`Exact action: ${operation}`} tone="trusted">
-          <JsonTree value={preview} label="Preview" />
-        </Section>
-      ) : null}
+      {action}
       <TaskContext preview={preview} />
       <Effect preview={preview} />
       <Policy preview={preview} />

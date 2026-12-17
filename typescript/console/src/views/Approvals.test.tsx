@@ -112,6 +112,40 @@ describe('approval detail', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('needs multi-factor authentication');
     expect(screen.queryByText(/Recorded APPROVE/)).toBeNull();
   });
+
+  it('[AT-UI-01] puts the request summary and the decision before the technical bindings, adding no live region', async () => {
+    mockServer({ [`GET ${PATH}`]: approvalDoc(REFUND_PREVIEW) });
+    const { container } = render(<ApprovalDetail id="apr-1" />);
+    const exact = await screen.findByRole('region', { name: 'Exact action: refund' });
+    // The summary states the request and its risk before anything else.
+    const summary = container.querySelector('.decision-summary');
+    expect(summary).not.toBeNull();
+    expect(summary).toHaveTextContent('Refund 25.00 USD');
+    expect(summary).toHaveTextContent('Order order-A-1 · customer cust-A');
+    const facts = within(summary as HTMLElement).getByRole('list', { name: 'Request facts' });
+    expect(facts).toHaveTextContent('PENDING');
+    expect(facts).toHaveTextContent('Cannot be undone');
+    expect(facts).toHaveTextContent('Tier PRIVILEGED · MFA required');
+    expect(facts).toHaveTextContent('0 of 1 approvals');
+    // Document order: exact action, then the decision, then the bindings (also the narrow-screen order).
+    const decision = screen.getByRole('region', { name: 'Your decision' });
+    const policy = screen.getByRole('region', { name: 'Policy and risk' });
+    const taskState = screen.getByRole('region', { name: 'Current task state' });
+    const precedes = (a: Element, b: Element) =>
+      (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    expect(precedes(exact, decision)).toBe(true);
+    expect(precedes(screen.getByRole('region', { name: 'Unverified agent rationale' }), decision)).toBe(true);
+    expect(precedes(decision, policy)).toBe(true);
+    expect(precedes(decision, taskState)).toBe(true);
+    // The digest the decision binds is shown beside the decision.
+    expect(container.querySelector('.ws-rail code.digest')).not.toBeNull();
+    // Each trusted section is rendered exactly once across the split preview.
+    expect(screen.getAllByRole('region', { name: 'Exact action: refund' })).toHaveLength(1);
+    expect(screen.getAllByRole('region', { name: 'Identity, versions and binding' })).toHaveLength(1);
+    // Real-stack specs rely on the page having no status or alert region before a decision.
+    expect(screen.queryAllByRole('status')).toHaveLength(0);
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
+  });
 });
 
 const NOTICE = 'Other unresolved refunds for this order';
@@ -403,6 +437,34 @@ describe('approval queue', () => {
 });
 
 describe('task budget on the approval page', () => {
+  it('[AT-UI-03] the summary flags an over-budget refund, never claims a fit it could not check, and drops the flag once closed', async () => {
+    const facts = async () => {
+      const summary = await screen.findByRole('list', { name: 'Request facts' });
+      return summary.textContent;
+    };
+    const over = taskBudget({
+      money: [{ currency: 'USD', confirmed_minor: 1000, held_minor: 2000, unknown_minor: 2000 }],
+      effects: [1, 1, 1, 0],
+    });
+    const cases: [string, JsonObject, RegExp, RegExp][] = [
+      ['over', approvalDoc(REFUND_PREVIEW, { budget: over }), /Over the task budget/, /Within the task budget/],
+      ['fits', approvalDoc(REFUND_PREVIEW), /Within the task budget/, /Over the task budget/],
+      ['unreadable', approvalDoc(REFUND_PREVIEW, { budget: { schema_version: 'other' } }), /^(?!.*task budget)/, /task budget/],
+      ['closed', approvalDoc(REFUND_PREVIEW, { budget: over, status: 'APPROVED' }), /^(?!.*task budget)/, /task budget/],
+    ];
+    for (const [label, doc, present, absent] of cases) {
+      mockServer({ [`GET ${PATH}`]: doc });
+      const { unmount } = render(<ApprovalDetail id="apr-1" />);
+      const text = await facts();
+      expect(text, label).toMatch(present);
+      expect(text, label).not.toMatch(absent);
+      if (label === 'over') {
+        expect(within(screen.getByRole('list', { name: 'Request facts' })).getByText('Over the task budget')).toHaveClass('alarm');
+      }
+      unmount();
+    }
+  });
+
   it('[AT-BUDGET-08] an open refund request says what approving it would leave under the task limit', async () => {
     mockServer({ [`GET ${PATH}`]: approvalDoc(REFUND_PREVIEW) });
     render(<ApprovalDetail id="apr-1" />);
