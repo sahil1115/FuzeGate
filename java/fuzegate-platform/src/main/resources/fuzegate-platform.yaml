@@ -17,6 +17,12 @@ spring:
       validation-timeout: 1000
       # Start without a database so liveness and readiness stay distinguishable.
       initialization-fail-timeout: -1
+      # Plan PHASE 6: PostgreSQL driver limits, in seconds. A silent socket ends the call instead
+      # of holding the thread for the operating system's TCP timeout.
+      data-source-properties:
+        socketTimeout: 120
+        connectTimeout: 5
+        tcpKeepAlive: true
 
 server:
   shutdown: graceful

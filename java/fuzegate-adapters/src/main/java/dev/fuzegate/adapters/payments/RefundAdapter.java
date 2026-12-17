@@ -425,6 +425,11 @@ public final class RefundAdapter {
         return new Unknown("MALFORMED_RECEIPT");
       }
     }
+    if (status == 408 || status == 425 || status == 429) {
+      // Plan PHASE 7: usually answered by a gateway or rate limiter in front of the provider,
+      // possibly after the provider processed the write. Never proof that nothing happened.
+      return new Unknown("PROVIDER_STATUS_" + status);
+    }
     if (status >= 400 && status <= 499) {
       if (status == 404) {
         return new NoEffect("NOT_FOUND");

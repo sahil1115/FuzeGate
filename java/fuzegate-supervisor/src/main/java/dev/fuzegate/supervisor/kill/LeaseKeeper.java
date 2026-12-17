@@ -80,6 +80,11 @@ public final class LeaseKeeper implements Runnable {
     } catch (SQLException | RuntimeException e) {
       // The evidence journal refuses or stalls: the containment journal keeps the record.
     }
+    try {
+      new RevocationBackfill(store).sweep(RevocationBackfill.MIN_AGE, 8);
+    } catch (SQLException | RuntimeException e) {
+      LOG.warn("revocation back-fill tick failed: {}", e.getClass().getSimpleName());
+    }
     operators.refresh();
   }
 

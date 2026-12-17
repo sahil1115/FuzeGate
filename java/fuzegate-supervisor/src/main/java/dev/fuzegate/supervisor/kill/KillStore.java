@@ -6,6 +6,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -176,6 +177,34 @@ public final class KillStore {
   /** Revokes the kill scope's unexecuted authority; the recorded result (a JSON object). */
   public String revoke(String killId, String actor) throws SQLException {
     return string("select fuzegate.revoke_contained_authority(?, ?)::text", killId, actor);
+  }
+
+  /**
+   * Kills engaged at least {@code minAge} ago that have no revocation record (plan PHASE 5): the
+   * supervisor that wrote them stopped before it revoked the scope's unexecuted authority. A kill
+   * that was already recovered is never listed: revoking after recovery would cancel new work.
+   */
+  public List<String> unrevokedKills(Duration minAge, int limit) throws SQLException {
+    try (Connection c = dataSource.getConnection();
+        PreparedStatement s =
+            c.prepareStatement(
+                "select k.kill_id from fuzegate.containment_events k"
+                    + " where k.kind in ('KILL_ENGAGED', 'RUN_KILLED')"
+                    + " and k.recorded_at <= now() - make_interval(secs => ?)"
+                    + " and not exists (select 1 from fuzegate.containment_events r"
+                    + " where r.kill_id = k.kill_id"
+                    + " and r.kind in ('AUTHORITY_REVOKED', 'KILL_RECOVERED'))"
+                    + " order by k.recorded_at, k.kill_id limit ?")) {
+      s.setDouble(1, (double) minAge.toSeconds());
+      s.setInt(2, limit);
+      try (ResultSet r = s.executeQuery()) {
+        List<String> out = new ArrayList<>();
+        while (r.next()) {
+          out.add(r.getString(1));
+        }
+        return out;
+      }
+    }
   }
 
   /** Records a containment result event; returns its id. */

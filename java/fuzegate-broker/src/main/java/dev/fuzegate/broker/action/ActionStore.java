@@ -407,16 +407,30 @@ public final class ActionStore {
   public List<ActionId> inStates(
       dev.fuzegate.contracts.model.Operation operation, List<ActionState> states, int limit)
       throws SQLException {
+    return inStates(operation, states, limit, 0);
+  }
+
+  /**
+   * Actions of one operation in one of {@code states}, oldest first, skipping the first {@code
+   * offset} (plan PHASE 4: repeated scans rotate through every waiting row).
+   */
+  public List<ActionId> inStates(
+      dev.fuzegate.contracts.model.Operation operation,
+      List<ActionState> states,
+      int limit,
+      int offset)
+      throws SQLException {
     try (Connection c = dataSource.getConnection()) {
       List<ActionId> out = new ArrayList<>();
       for (Map<String, Object> row :
           all(
               c,
               "select action_id from fuzegate.actions where operation = ?"
-                  + " and state = any (?) order by updated_at, action_id limit ?",
+                  + " and state = any (?) order by updated_at, action_id limit ? offset ?",
               operation.wire(),
               c.createArrayOf("text", states.stream().map(Enum::name).toArray()),
-              limit)) {
+              limit,
+              offset)) {
         out.add(new ActionId((String) row.get("action_id")));
       }
       return out;

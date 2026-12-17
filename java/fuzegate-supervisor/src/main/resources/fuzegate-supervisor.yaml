@@ -24,3 +24,14 @@ spring.datasource.hikari:
   maximum-pool-size: 6
   minimum-idle: 3
   connection-timeout: 2000
+
+---
+# Plan PHASE 6: the kill path must not wait on a dead socket. 45 s is above the longest
+# server-side statement timeout of the kill functions (30 s). A separate document, because values
+# from an imported file (fuzegate-platform.yaml, 120 s) take precedence over the document that
+# imports it; a later document of this file is applied after the import and so wins.
+spring.datasource.hikari:
+  data-source-properties:
+    socketTimeout: 45
+    connectTimeout: 5
+    tcpKeepAlive: true

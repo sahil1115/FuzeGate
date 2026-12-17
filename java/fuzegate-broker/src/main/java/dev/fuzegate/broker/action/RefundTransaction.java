@@ -16,6 +16,7 @@ import dev.fuzegate.contracts.action.EffectEstimate;
 import dev.fuzegate.contracts.action.ExecutionEnvelope;
 import dev.fuzegate.contracts.action.ExecutionIntent;
 import dev.fuzegate.contracts.action.MutableStateBinding;
+import dev.fuzegate.contracts.action.Obligation;
 import dev.fuzegate.contracts.action.RefundCreateArguments;
 import dev.fuzegate.contracts.action.ResolvedAction;
 import dev.fuzegate.contracts.digest.Digest;
@@ -396,6 +397,11 @@ public final class RefundTransaction {
       return denyStep(actionId, ActionState.AWAITING_APPROVAL, "DECISION_CHANGED");
     }
     SignedGrant signed = approval.get().grant().get();
+    if (!grantTierCovers(
+        signed.grant().envelope().tier(), f.decision().obligations(), f.action().effect())) {
+      // Plan PHASE 8: the fresh decision asks for a stronger approval than this grant carries.
+      return denyStep(actionId, ActionState.AWAITING_APPROVAL, "APPROVAL_TIER_INSUFFICIENT");
+    }
     ApprovalEnvelope current =
         approvalEnvelope(
             f.action(),
@@ -775,6 +781,17 @@ public final class RefundTransaction {
   private Step cancel(ActionId action, String reason) {
     ledger.cancelBeforeIntent(action, reasonCode(reason));
     return Step.CANCELLED;
+  }
+
+  /**
+   * Whether a grant of tier {@code granted} satisfies the approval the fresh {@code obligations}
+   * require for {@code effect} (plan PHASE 8). False when they require no human approval at all:
+   * the caller has already refused a decision that stopped requiring approval.
+   */
+  static boolean grantTierCovers(
+      ApprovalTier granted, List<Obligation> obligations, EffectEstimate effect) {
+    Optional<ApprovalRequirement> fresh = ApprovalRequirement.of(obligations, effect);
+    return fresh.isPresent() && granted.compareTo(fresh.get().tier()) >= 0;
   }
 
   static String reasonCode(String reason) {

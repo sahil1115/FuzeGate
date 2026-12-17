@@ -87,6 +87,8 @@ public final class Reconciler {
   private final ExecutorPort executor;
   private final ActionStore store;
   private final Clock clock;
+  private final ScanWindow refundWindow = new ScanWindow();
+  private final ScanWindow replyWindow = new ScanWindow();
 
   public Reconciler(
       DataSource dataSource,
@@ -101,19 +103,32 @@ public final class Reconciler {
     this.clock = clock;
   }
 
-  /** Recovery, then up to {@code limit} UNKNOWN refunds. */
+  /**
+   * Recovery, then up to {@code limit} UNKNOWN refunds and replies. Successive sweeps rotate
+   * through every UNKNOWN action (plan PHASE 4), so ones that cannot be resolved yet do not hide
+   * newer ones.
+   */
   public List<Result> sweep(int limit) throws SQLException {
     recovery.sweep(limit);
     List<Result> results = new ArrayList<>();
-    for (ActionId action :
-        store.inStates(List.of(dev.fuzegate.contracts.model.ActionState.UNKNOWN), limit)) {
+    List<ActionId> refunds =
+        store.inStates(
+            dev.fuzegate.contracts.model.Operation.REFUND_CREATE,
+            List.of(dev.fuzegate.contracts.model.ActionState.UNKNOWN),
+            limit,
+            refundWindow.offset());
+    refundWindow.scanned(refunds.size(), limit);
+    for (ActionId action : refunds) {
       results.add(reconcile(action));
     }
-    for (ActionId action :
+    List<ActionId> replies =
         store.inStates(
             dev.fuzegate.contracts.model.Operation.CUSTOMER_REPLY,
             List.of(dev.fuzegate.contracts.model.ActionState.UNKNOWN),
-            limit)) {
+            limit,
+            replyWindow.offset());
+    replyWindow.scanned(replies.size(), limit);
+    for (ActionId action : replies) {
       results.add(reconcileReply(action));
     }
     return results;

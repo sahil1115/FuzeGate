@@ -373,6 +373,27 @@ class RefundAdapterTest {
   }
 
   /**
+   * Plan PHASE 7 (FG-011): timeout, too-early and rate-limit answers are not proof of no effect,
+   * whatever body they carry.
+   */
+  @Test
+  @Tag("AT-PLAN-07")
+  void gatewayStyleRefusalsAreUnknownNotNoEffect() {
+    ResolvedAction action = action("1");
+    commit(action);
+    for (int status : new int[] {408, 425, 429}) {
+      handler.set(e -> reply(e, status, "{\"code\":\"BUSY\"}", null));
+      assertThat(adapter(Duration.ofSeconds(2)).send(action, resolved()))
+          .as("status " + status)
+          .isEqualTo(new RefundAdapter.Unknown("PROVIDER_STATUS_" + status));
+    }
+    // An ordinary refusal by the provider is still no effect.
+    handler.set(e -> reply(e, 409, "{\"code\":\"EXCEEDS_REFUNDABLE\"}", null));
+    assertThat(adapter(Duration.ofSeconds(2)).send(action, resolved()))
+        .isEqualTo(new RefundAdapter.NoEffect("EXCEEDS_REFUNDABLE"));
+  }
+
+  /**
    * Phase 10: a pending provider job (202) is accepted, not a success; a failed job is no effect; a
    * receipt without its status is malformed (UNKNOWN), never assumed complete; a late request is
    * refused by the provider with no effect.

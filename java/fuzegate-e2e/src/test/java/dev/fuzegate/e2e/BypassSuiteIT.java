@@ -241,7 +241,7 @@ class BypassSuiteIT {
                     "select version from fuzegate.flyway_schema_history where success order by installed_rank desc limit 1")
                 .getFirst()
                 .get("version"))
-        .isEqualTo("17");
+        .isEqualTo("26");
     Files.writeString(
         out.resolve("java-crosscheck.json"),
         SdkWorld.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(check));

@@ -40,10 +40,13 @@ import dev.fuzegate.identity.TokenProfile;
 import dev.fuzegate.identity.TokenVerifier;
 import dev.fuzegate.identity.TrustRoot;
 import dev.fuzegate.testing.DbRole;
+import dev.fuzegate.testing.PostgresFixture;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
@@ -548,16 +551,27 @@ class ExecutorDispatchIT {
         unbound.taskId().value());
     outcomes.put("assignment-revoked", refusal(executor.dispatch(c3.order())));
 
-    // The provider's order changes (another refund on it) after the claim: the bound version is
-    // stale at re-resolution, so the provider is read but nothing is refunded by this order.
+    // The provider's order changes (a refund made outside FuzeGate) after the claim: the bound
+    // version is stale at re-resolution, so the provider is read but nothing is refunded. A second
+    // refund through FuzeGate cannot be the cause: the order is claimed (V26).
     TaskContract moving = h.task(List.of(orders.get(3)));
     Committed c4 = h.committed(moving, orders.get(3), 4_000, true);
     RefundWorker.Attempt otherRefund =
         h.worker.attempt(
             moving, DispatchHarness.RUN, orders.get(3), 1_000, "idem-" + UUID.randomUUID());
-    assertThat(otherRefund.stage()).isEqualTo(RefundWorker.Stage.SUCCEEDED);
+    assertThat(otherRefund.stage()).isEqualTo(RefundWorker.Stage.BUDGET_DENIED);
+    try (Connection c =
+        DriverManager.getConnection(
+            h.world.p.db.jdbcUrl(PostgresFixture.PROVIDER_DATABASE),
+            PostgresFixture.PROVIDER_ROLE,
+            h.world.p.db.providerPassword())) {
+      B2World.exec(
+          c,
+          "update provider.orders set refunded_minor = refunded_minor + 1000 where order_id = ?",
+          orders.get(3));
+    }
     outcomes.put("target-version-moved", refusal(executor.dispatch(c4.order())));
-    assertThat(h.refunds(c4.orderId())).hasSize(1);
+    assertThat(h.refunds(c4.orderId())).isEmpty();
 
     // A newer policy revision is activated after the decision.
     TaskContract policy = h.task(List.of(orders.get(4)));

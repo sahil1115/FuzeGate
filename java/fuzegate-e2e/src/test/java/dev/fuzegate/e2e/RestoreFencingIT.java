@@ -505,6 +505,8 @@ class RestoreFencingIT {
     RecoveryHoldReconciler holds =
         new RecoveryHoldReconciler(
             t.h.world.dataSource(DbRole.BROKER), t.executor, t.store, metrics);
+    // "Not found" counts as no effect only after the absence window (1 s here) has passed.
+    Thread.sleep(1_100);
     RecoveryHoldReconciler.Pass pass = holds.sweep(10);
     assertThat(pass.confirmed()).as(String.valueOf(pass)).isEqualTo(2); // a1 and a2
     assertThat(pass.noEffect()).as("a7: the provider holds nothing for its key").isEqualTo(1);

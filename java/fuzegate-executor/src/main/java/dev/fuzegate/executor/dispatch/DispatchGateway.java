@@ -65,6 +65,32 @@ public final class DispatchGateway {
         Optional.of(new Enabled(verifier, replayGuard, dispatcher, replies)), permit, clock);
   }
 
+  /**
+   * The outbox worker tick (plan PHASE 1): dispatches up to {@code limit} due committed orders of
+   * each configured path, with the same checks as a requested dispatch. Nothing runs while the path
+   * is not configured or the sensitive dispatch guard is closed. Returns how many entries were
+   * attempted.
+   */
+  public int dispatchDue(int limit) {
+    if (enabled.isEmpty() || !permit.getAsBoolean()) {
+      return 0;
+    }
+    int attempted = 0;
+    try {
+      attempted += enabled.get().dispatcher().dispatchDue(limit).size();
+    } catch (RuntimeException e) {
+      LOG.warn("refund outbox tick failed: {}", e.getClass().getSimpleName());
+    }
+    if (enabled.get().replies().isPresent()) {
+      try {
+        attempted += enabled.get().replies().get().dispatchDue(limit).size();
+      } catch (RuntimeException e) {
+        LOG.warn("reply outbox tick failed: {}", e.getClass().getSimpleName());
+      }
+    }
+    return attempted;
+  }
+
   static DispatchGateway disabled() {
     return new DispatchGateway(Optional.empty(), () -> false, Clock.systemUTC());
   }

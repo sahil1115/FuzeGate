@@ -32,6 +32,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Value;
@@ -120,6 +123,25 @@ class ExecutorDispatchConfiguration {
         replies(properties, environment, credentials, dataSource, trust, permit, clock),
         permit,
         clock);
+  }
+
+  /**
+   * Runs the executor's outbox worker every two seconds on one daemon thread (plan PHASE 1), so a
+   * committed order whose single dispatch request was lost is still dispatched. The tick does
+   * nothing while the sensitive dispatch guard is closed.
+   */
+  @Bean(destroyMethod = "shutdownNow")
+  ScheduledExecutorService dispatchOutboxScheduler(DispatchGateway gateway) {
+    ScheduledExecutorService scheduler =
+        Executors.newSingleThreadScheduledExecutor(
+            r -> {
+              Thread t = new Thread(r, "fuzegate-executor-outbox");
+              t.setDaemon(true);
+              return t;
+            });
+    // The tick catches its own failures, so the periodic task never ends by exception.
+    var _ = scheduler.scheduleWithFixedDelay(() -> gateway.dispatchDue(20), 2, 2, TimeUnit.SECONDS);
+    return scheduler;
   }
 
   /** Registered id of the synthetic customer-reply sink (Phase 12). */

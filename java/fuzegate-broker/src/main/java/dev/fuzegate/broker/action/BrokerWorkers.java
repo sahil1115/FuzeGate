@@ -3,6 +3,7 @@ package dev.fuzegate.broker.action;
 import dev.fuzegate.contracts.model.ActionId;
 import dev.fuzegate.contracts.model.ActionState;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
@@ -14,10 +15,10 @@ import org.slf4j.LoggerFactory;
  * authority ended, continue approved and interrupted refunds from their durable state, recover and
  * reconcile uncertain outcomes, apply ledger outcomes, and release or withhold responses.
  *
- * <p>The tick does nothing while the platform's sensitive dispatch guard is closed, which it is in
- * every running service until Phase 11's independent kill path exists; component tests call {@link
- * #tick} with their own permit. Settlement and reconciliation of work that already happened are the
- * same steps with or without new effects: they never send anything.
+ * <p>While the platform's sensitive dispatch guard is closed the tick starts nothing new: no stale
+ * sweep, no continuation and no response release. Recovery, reconciliation and settlement of work
+ * that already happened still run (plan PHASE 3): they only look outcomes up and apply them, and
+ * never send anything. Component tests call {@link #tick} with their own permit.
  */
 public final class BrokerWorkers {
 
@@ -30,6 +31,8 @@ public final class BrokerWorkers {
   private final Settlement settlement;
   private final ActionStore store;
   private final BooleanSupplier permit;
+  private final ScanWindow refundWindow = new ScanWindow();
+  private final ScanWindow replyWindow = new ScanWindow();
 
   public BrokerWorkers(
       RefundTransaction transaction,
@@ -59,35 +62,93 @@ public final class BrokerWorkers {
     this.permit = permit;
   }
 
-  /** One bounded pass; false when the guard is closed and nothing ran. */
-  public boolean tick(int limit) {
-    if (!permit.getAsBoolean()) {
-      return false;
-    }
+  /** One unit of worker work that may fail. */
+  @FunctionalInterface
+  private interface Work {
+    void run() throws SQLException;
+  }
+
+  /** Runs {@code work}; a failure is logged by class name and reported as false. */
+  private static boolean attempt(String step, Work work) {
     try {
-      stale.sweep(limit);
-      for (ActionId action :
-          store.inStates(
-              List.of(ActionState.AWAITING_APPROVAL, ActionState.READY, ActionState.RESERVED),
-              limit)) {
-        transaction.advance(action);
-      }
-      if (replies.isPresent()) {
-        for (ActionId action :
-            store.inStates(
-                dev.fuzegate.contracts.model.Operation.CUSTOMER_REPLY,
-                List.of(ActionState.AWAITING_APPROVAL, ActionState.READY, ActionState.RESERVED),
-                limit)) {
-          replies.get().advance(action);
-        }
-      }
-      reconciler.sweep(limit);
-      settlement.settleDue(limit);
-      settlement.releaseDue(limit);
+      work.run();
       return true;
     } catch (SQLException | RuntimeException e) {
-      LOG.warn("broker worker tick failed: {}", e.getClass().getSimpleName());
+      LOG.warn("broker worker step failed: step={} error={}", step, e.getClass().getSimpleName());
       return false;
     }
+  }
+
+  /**
+   * One bounded pass. Returns false when the guard is closed or when any step or action failed. A
+   * failure of one action or step never stops the others (plan PHASE 2). With the guard closed only
+   * reconciliation and settlement run (plan PHASE 3).
+   */
+  public boolean tick(int limit) {
+    boolean open = permit.getAsBoolean();
+    boolean clean = true;
+    if (open) {
+      clean &= attempt("stale", () -> stale.sweep(limit));
+      clean &= advanceRefunds(limit);
+      if (replies.isPresent()) {
+        clean &= advanceReplies(limit);
+      }
+    }
+    clean &= attempt("reconcile", () -> reconciler.sweep(limit));
+    clean &= attempt("settle", () -> settlement.settleDue(limit));
+    if (open) {
+      clean &= attempt("release", () -> settlement.releaseDue(limit));
+    }
+    return open && clean;
+  }
+
+  /**
+   * Advances each due refund on its own; false when the scan or any action failed. Successive scans
+   * rotate through every waiting refund (plan PHASE 4).
+   */
+  private boolean advanceRefunds(int limit) {
+    List<ActionId> due = new ArrayList<>();
+    if (!attempt(
+        "advance-refunds",
+        () ->
+            due.addAll(
+                store.inStates(
+                    dev.fuzegate.contracts.model.Operation.REFUND_CREATE,
+                    List.of(ActionState.AWAITING_APPROVAL, ActionState.READY, ActionState.RESERVED),
+                    limit,
+                    refundWindow.offset())))) {
+      return false;
+    }
+    refundWindow.scanned(due.size(), limit);
+    boolean clean = true;
+    for (ActionId action : due) {
+      clean &= attempt("advance-refund", () -> transaction.advance(action));
+    }
+    return clean;
+  }
+
+  /**
+   * Advances each due reply on its own; false when the scan or any action failed. Successive scans
+   * rotate through every waiting reply (plan PHASE 4).
+   */
+  private boolean advanceReplies(int limit) {
+    List<ActionId> due = new ArrayList<>();
+    if (!attempt(
+        "advance-replies",
+        () ->
+            due.addAll(
+                store.inStates(
+                    dev.fuzegate.contracts.model.Operation.CUSTOMER_REPLY,
+                    List.of(ActionState.AWAITING_APPROVAL, ActionState.READY, ActionState.RESERVED),
+                    limit,
+                    replyWindow.offset())))) {
+      return false;
+    }
+    replyWindow.scanned(due.size(), limit);
+    boolean clean = true;
+    for (ActionId action : due) {
+      clean &= attempt("advance-reply", () -> replies.get().advance(action));
+    }
+    return clean;
   }
 }
