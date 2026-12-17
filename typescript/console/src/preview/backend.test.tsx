@@ -33,4 +33,17 @@ describe('public preview (synthetic data)', () => {
     const admin = await window.fetch('/v1/admin/kills', { method: 'POST', body: '{}' });
     expect(admin.status).toBe(503);
   });
+
+  it('[AT-PAGES-03] every pending synthetic approval opens without an error', async () => {
+    installPreview();
+    const list = (await (await window.fetch('/console/v1/approvals')).json()) as { approvals: { approval_id: string }[] };
+    expect(list.approvals.length).toBeGreaterThan(0);
+    for (const { approval_id: id } of list.approvals) {
+      window.location.hash = `#/approvals/${id}`;
+      const { unmount } = render(<App />);
+      await screen.findByRole('list', { name: 'Request facts' }, { timeout: 3000 });
+      expect(screen.queryByRole('alert'), id).toBeNull();
+      unmount();
+    }
+  });
 });

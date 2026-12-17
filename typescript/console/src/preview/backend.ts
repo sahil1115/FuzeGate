@@ -110,10 +110,12 @@ function replyPreview(): JsonObject {
       { slot: 'note', type: 'FREE_TEXT', agent_authored: true, text: 'Thanks for your patience; your refund is on its way.' },
     ],
     max_bytes: 8192,
+    // A reply moves no money: its ceiling is one record to one recipient.
+    max_effect: { max_records: 1, max_recipients: 1 },
     approval: { ...(REFUND_PREVIEW['approval'] as JsonObject), approvals_required: 2, typed_confirmation: ['TARGET'] },
     confirmation: { TARGET: 'ticket-A-7' },
   };
-  const refundOnly = new Set(['amount', 'refund_reason', 'state_before', 'state_after', 'resource_versions', 'max_effect']);
+  const refundOnly = new Set(['amount', 'refund_reason', 'state_before', 'state_after', 'resource_versions']);
   return Object.fromEntries(Object.entries(preview).filter(([k]) => !refundOnly.has(k)));
 }
 

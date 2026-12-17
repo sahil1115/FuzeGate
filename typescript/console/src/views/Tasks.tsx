@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { consoleApi } from '../api/console';
 import type { Json, JsonObject } from '../api/http';
-import { arr, isObject, money, num, obj, objects, optObj, str, strings } from '../api/json';
+import { arr, isObject, num, obj, objects, optObj, str, strings } from '../api/json';
 import { Digest, Field, JsonTree, Section, Status } from '../components/Fields';
+import { useNow } from '../approvals/queue';
 import { RouteLink } from '../components/RouteLink';
 import { SafeText } from '../components/SafeText';
 import { TenantContainmentPanel } from '../components/TenantContainmentPanel';
 import { TaskBudgetSection } from './TaskBudget';
+import { Inline, LifecycleTimeline, ScopeLine, ScopeView, TaskGlance } from './TaskScope';
 import { Empty, ErrorState, Loading, useLoad } from '../components/States';
 
 export function TaskList() {
@@ -112,19 +114,7 @@ export function broadScope(contract: JsonObject): string[] {
   return out;
 }
 
-function Ceilings({ ceilings }: { ceilings: JsonObject }) {
-  return (
-    <dl>
-      {Object.entries(ceilings).map(([k, v]) => (
-        <Field key={k} label={k}>
-          {isObject(v) && typeof v['minor_units'] === 'number' ? money(v) : <JsonTree value={v} />}
-        </Field>
-      ))}
-    </dl>
-  );
-}
-
-export function ContractView({ contract }: { contract: JsonObject }) {
+export function ContractView({ contract, now }: { contract: JsonObject; now: number }) {
   const objective = str(contract, 'objective');
   const warnings = broadScope(contract);
   return (
@@ -139,46 +129,7 @@ export function ContractView({ contract }: { contract: JsonObject }) {
           </ul>
         </div>
       ) : null}
-      <Section title="Contract (authorization boundary)" tone="trusted">
-        <dl>
-          <Field label="Environment">
-            <Status value={str(contract, 'environment')} />
-          </Field>
-          <Field label="Allowed operations">
-            <SafeText text={strings(contract, 'allowed_operations').join(', ') || 'none'} />
-          </Field>
-          <Field label="Prohibited operations">
-            <SafeText text={strings(contract, 'prohibited_operations').join(', ') || 'none'} />
-          </Field>
-          <Field label="Resources">
-            <JsonTree value={contract['resources']} label="Resources" />
-          </Field>
-          <Field label="Destinations">
-            <JsonTree value={contract['destinations']} label="Destinations" />
-          </Field>
-          <Field label="Ceilings">
-            <Ceilings ceilings={obj(contract, 'ceilings')} />
-          </Field>
-          <Field label="Approval obligations">
-            <JsonTree value={contract['approval_obligations']} label="Approval obligations" />
-          </Field>
-          <Field label="Validity">
-            <JsonTree value={contract['validity']} label="Validity" />
-          </Field>
-          <Field label="Completion conditions">
-            <JsonTree value={contract['completion_conditions']} label="Completion conditions" />
-          </Field>
-          <Field label="Workloads">
-            <JsonTree value={contract['workloads']} label="Workloads" />
-          </Field>
-          <Field label="Initiating principal">
-            <SafeText text={str(contract, 'initiating_principal')} />
-          </Field>
-          <Field label="Provenance">
-            <JsonTree value={contract['provenance']} label="Provenance" />
-          </Field>
-        </dl>
-      </Section>
+      <ScopeView contract={contract} now={now} />
       <Section title="Objective (descriptive only, grants nothing)" tone="untrusted">
         <SafeText text={objective} block />
       </Section>
@@ -323,6 +274,7 @@ function Residual({ summary }: { summary: JsonObject }) {
 export function TaskDetail({ id }: { id: string }) {
   const [loaded, reload] = useLoad(() => consoleApi.task(id), `task:${id}`);
   const [change, setChange] = useState<JsonObject | null>(null);
+  const now = useNow(30_000);
   const report = change === null ? null : <ChangeReport report={change} />;
   if (loaded.state === 'loading') {
     return (
@@ -336,92 +288,135 @@ export function TaskDetail({ id }: { id: string }) {
   const t = loaded.data;
   const summary = obj(t, 'summary');
   const state = str(summary, 'lifecycle_state');
+  const contract = obj(t, 'contract');
+  const actions = objects(t, 'actions');
   return (
     <>
       {report}
-      <div>
-      <h1 tabIndex={-1}>
-        Task <SafeText text={id} />
-      </h1>
-      <dl className="summary">
-        <Field label="Lifecycle state">
-          <Status value={state} />
-        </Field>
-        <Field label="Generation">{num(summary, 'lifecycle_generation')}</Field>
-        <Field label="Contract version">{num(summary, 'contract_version')}</Field>
-      </dl>
-      <p className="note" role="note" aria-label="Lifecycle is not current authority">
-        The lifecycle state is the task&apos;s own state, not current effect authority. Every action
-        is decided again when it is requested: a tenant or run kill, an expired kill lease or a
-        restore fence denies it even while the lifecycle stays ACTIVE. Kill state is managed in{' '}
-        <a href="#/containment">Containment</a>.
-      </p>
-      <TenantContainmentPanel />
-      {state === 'DRAFT' ? (
-        <p className="banner scope">
-          This task is a draft and permits nothing.{' '}
-          <RouteLink area="tasks" id={id} suffix="review">
-            Review activation
-          </RouteLink>{' '}
-          (a separate permission from approving actions).
-        </p>
-      ) : null}
-      <ContractView contract={obj(t, 'contract')} />
-      <Residual summary={summary} />
-      <TaskBudgetSection raw={summary['budget']} />
-      <LifecycleControls
-        taskId={id}
-        state={state}
-        onDone={(r) => {
-          setChange(r);
-          reload();
-        }}
-      />
-      <Section title="Contract versions">
-        <ul>
-          {objects(t, 'versions').map((v) => (
-            <li key={num(v, 'contract_version')}>
-              v{num(v, 'contract_version')} <Digest value={str(v, 'contract_digest')} />{' '}
-              <SafeText text={str(v, 'created_at')} />
+      <div className="workspace-page task-page">
+        <header className="task-hero">
+          <p className="eyebrow">
+            Task contract · version {num(summary, 'contract_version')} · lifecycle generation{' '}
+            {num(summary, 'lifecycle_generation')}
+          </p>
+          <h1 tabIndex={-1}>
+            Task <SafeText text={id} />
+          </h1>
+          <ScopeLine contract={contract} />
+          <ul className="chips" aria-label="Task facts">
+            <li className={`chip life ${state.toLowerCase()}`}>
+              Lifecycle <Status value={state} />
             </li>
-          ))}
-        </ul>
-      </Section>
-      <Section title="Change requests">
-        {objects(t, 'change_requests').length === 0 ? (
-          <Empty>No change requests.</Empty>
-        ) : (
-          <ul>
-            {objects(t, 'change_requests').map((c) => (
-              <li key={str(c, 'change_id')}>
-                <RouteLink area="task-changes" id={str(c, 'change_id')} suffix="review">
-                  <SafeText text={str(c, 'change_id')} />
-                </RouteLink>{' '}
-                <Status value={str(c, 'status')} /> from v{num(c, 'base_contract_version')}
-              </li>
-            ))}
+            <li className={contract['environment'] === 'PRODUCTION' ? 'chip caution' : 'chip'}>
+              <Inline value={contract['environment']} />
+            </li>
+            <li className="chip">
+              Principal <Inline value={contract['initiating_principal']} />
+            </li>
           </ul>
-        )}
-      </Section>
-      <Section title="Lifecycle events">
-        <JsonTree value={t['lifecycle_events']} label="Lifecycle events" />
-      </Section>
-      <Section title="Actions under this task">
-        {objects(t, 'actions').length === 0 ? (
-          <Empty>No actions.</Empty>
-        ) : (
-          <ul>
-            {objects(t, 'actions').map((a) => (
-              <li key={str(a, 'action_id')}>
-                <RouteLink area="actions" id={str(a, 'action_id')}>
-                  <SafeText text={str(a, 'action_id')} />
+        </header>
+        <TaskGlance summary={summary} contract={contract} now={now} />
+        <div className="task-layout">
+          <div className="task-main">
+            {state === 'DRAFT' ? (
+              <p className="banner scope">
+                This task is a draft and permits nothing.{' '}
+                <RouteLink area="tasks" id={id} suffix="review">
+                  Review activation
                 </RouteLink>{' '}
-                <SafeText text={str(a, 'operation')} /> <Status value={str(a, 'state')} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
+                (a separate permission from approving actions).
+              </p>
+            ) : null}
+            <ContractView contract={contract} now={now} />
+            <TaskBudgetSection raw={summary['budget']} />
+            <Residual summary={summary} />
+            <Section title="Actions under this task">
+              {actions.length === 0 ? (
+                <Empty>No actions.</Empty>
+              ) : (
+                <div className="table-scroll" role="region" aria-label="Actions table" tabIndex={0}>
+                  <table className="list">
+                    <caption className="visually-hidden">Actions under this task</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Action</th>
+                        <th scope="col">Operation</th>
+                        <th scope="col">State</th>
+                        <th scope="col">Last change</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {actions.map((a) => (
+                        <tr key={str(a, 'action_id')}>
+                          <td>
+                            <RouteLink area="actions" id={str(a, 'action_id')}>
+                              <SafeText text={str(a, 'action_id')} />
+                            </RouteLink>
+                          </td>
+                          <td>
+                            <SafeText text={str(a, 'operation')} />
+                          </td>
+                          <td>
+                            <Status value={str(a, 'state')} />
+                          </td>
+                          <td className="muted">
+                            {typeof a['updated_at'] === 'string' ? <SafeText text={a['updated_at']} /> : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Section>
+            <Section title="Lifecycle events">
+              <LifecycleTimeline events={t['lifecycle_events']} />
+            </Section>
+            <Section title="Contract versions">
+              <ul>
+                {objects(t, 'versions').map((v) => (
+                  <li key={num(v, 'contract_version')}>
+                    v{num(v, 'contract_version')} <Digest value={str(v, 'contract_digest')} />{' '}
+                    <SafeText text={str(v, 'created_at')} />
+                  </li>
+                ))}
+              </ul>
+            </Section>
+            <Section title="Change requests">
+              {objects(t, 'change_requests').length === 0 ? (
+                <Empty>No change requests.</Empty>
+              ) : (
+                <ul>
+                  {objects(t, 'change_requests').map((c) => (
+                    <li key={str(c, 'change_id')}>
+                      <RouteLink area="task-changes" id={str(c, 'change_id')} suffix="review">
+                        <SafeText text={str(c, 'change_id')} />
+                      </RouteLink>{' '}
+                      <Status value={str(c, 'status')} /> from v{num(c, 'base_contract_version')}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Section>
+          </div>
+          <div className="task-rail">
+            <LifecycleControls
+              taskId={id}
+              state={state}
+              onDone={(r) => {
+                setChange(r);
+                reload();
+              }}
+            />
+            <p className="note authority-note" role="note" aria-label="Lifecycle is not current authority">
+              The lifecycle state is the task&apos;s own state, not current effect authority. Every action
+              is decided again when it is requested: a tenant or run kill, an expired kill lease or a
+              restore fence denies it even while the lifecycle stays ACTIVE. Kill state is managed in{' '}
+              <a href="#/containment">Containment</a>.
+            </p>
+            <TenantContainmentPanel />
+          </div>
+        </div>
       </div>
     </>
   );

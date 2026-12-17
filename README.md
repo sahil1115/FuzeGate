@@ -27,7 +27,7 @@ covers SDKs, AI integrations and adversarial tooling; TypeScript/React covers th
   applied migrations and file hashes of the running build.
 - **SDKs and tooling:** thin Python SDK, customer bypass suite and release tooling.
 - **Console (TypeScript/React, `typescript/console`):** approval inbox and exact-action decisions,
-  actions needing attention, task budget use, task review and containment. It is not an
+  actions needing attention, task and action pages, task review and the containment emergency stop. It is not an
   authorization boundary: the Java backend checks every decision again.
 
 Design documentation and some test suites are kept outside this repository.
@@ -39,8 +39,9 @@ browser on synthetic data. It is not connected to FuzeGate: nothing in it author
 stores anything, and changes reset on reload. The production console build does not contain the
 preview's synthetic backend.
 
-**Approval inbox.** Each request is summarised from the server's trusted preview. The inbox shows
-votes and time left, and offers the next request waiting for you. There is no bulk approval.
+**Approval inbox.** The console opens on the requests waiting for your vote. Each is summarised
+from the server's trusted preview. Tiles count what is waiting, what expires soon and the refund
+total, and an "Up next" card offers the oldest request with one button. There is no bulk approval.
 
 ![Approval inbox](assets/screenshots/approval-inbox.png)
 
@@ -66,10 +67,30 @@ state was read.
 
 ![Actions needing attention](assets/screenshots/actions-needs-attention.png)
 
-**Budget used under a task.** The task page shows used, held and left against each of the task's
-cumulative ceilings.
+**Task page.** A task opens with its scope in one line, built from the contract's fixed fields and
+never from the agent-written objective. Tiles show money and effects left, UNKNOWN outcomes and
+time left in the validity window. The contract reads as scope: allowed and prohibited
+operations, resources, limits, approval obligations and who requested it. Fields the page does not
+recognise are still shown, and the full stored record is one click away. Pause, Complete and
+Revoke stay in view beside the page.
 
-![Task budget](assets/screenshots/task-budget.png)
+![Task page](assets/screenshots/task-page.png)
+
+**Action page.** An action opens with its state in plain words and one next step: review its
+pending approval, or open its task. Its recorded steps run left to right, ending with what may
+follow if the action is not final. The effect and budget hold are side by side, and the bound
+task's live status and budget sit beside them, with a warning if the task changed after the
+action was bound.
+
+![Action page](assets/screenshots/action-case.png)
+
+**Containment.** The emergency stop works through the supervisor's separate route, even when the
+console backend is down. Before anything is sent, it shows the exact scope you typed to confirm
+(a whole tenant or one run) and what the kill or recovery will do. The exact request is shown
+for checking before you paste a single-use operator token. It never says containment is complete:
+only the supervisor's answer reports that.
+
+![Containment](assets/screenshots/containment.png)
 
 Run the console checks with `python scripts/dev.py console-install`, then `console-check` (lint,
 types, unit tests, build) and `console-e2e` (Playwright). Rebuild the preview with

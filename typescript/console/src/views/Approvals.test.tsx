@@ -403,6 +403,70 @@ describe('approval queue', () => {
     expect(screen.queryByRole('button', { name: /approve|deny/i })).toBeNull();
   });
 
+  it('[AT-UI-04] the inbox leads with the queue at a glance and one next step, counting only what waits for me', async () => {
+    const eur = { ...REFUND_PREVIEW, amount: { minor_units: 1050, currency: 'EUR' } };
+    const broken = { ...REFUND_PREVIEW, amount: { minor_units: 'lots', currency: 'USD' } };
+    mockServer({
+      'GET /console/v1/approvals': {
+        approvals: [
+          queued('apr-1', 10, ['user-alice']), // voted by me: not waiting
+          queued('apr-2', 2.5, [], REPLY_PREVIEW), // waiting, expiring soon, not a refund
+          queued('apr-3', -1), // expired: not waiting
+          queued('apr-4', 12, ['user-bob']), // waiting, 25.00 USD
+          queued('apr-5', 8), // waiting, 25.00 USD
+          queued('apr-6', 9, [], eur), // waiting, 10.50 EUR
+          queued('apr-7', 11, [], broken), // waiting, unreadable amount
+        ],
+      },
+    });
+    render(<ApprovalInbox principal="user-alice" />);
+    const stats = await screen.findByRole('list', { name: 'Queue at a glance' });
+    const stat = (label: string) => within(stats).getByText(label).parentElement?.textContent ?? '';
+    expect(stat('Waiting for you')).toBe('Waiting for you5');
+    expect(stat('Expiring within 3 min')).toBe('Expiring within 3 min1');
+    expect(stat('Refunds waiting for you')).toBe(
+      'Refunds waiting for you10.50 EUR + 50.00 USDand 1 amount(s) that could not be read',
+    );
+    expect(stat('Pending in your tenant')).toBe('Pending in your tenant7');
+    // The live count for assistive technology is unchanged.
+    expect(screen.getByRole('status')).toHaveTextContent('5 waiting for your vote · 7 pending in your tenant');
+    // One primary next step: the oldest request still waiting for me, summarised from its trusted preview.
+    const upNext = screen.getByRole('region', { name: 'Up next' });
+    expect(upNext).toHaveTextContent('Reply to ticket ticket-A-7');
+    expect(within(upNext).getByRole('list', { name: 'Next request facts' })).toHaveTextContent('Expiring soon');
+    expect(within(upNext).getByRole('link', { name: 'Review the next request waiting for you' })).toHaveAttribute(
+      'href',
+      '#/approvals/apr-2',
+    );
+    // Each row opens its own request; still no bulk or inline decision.
+    expect(screen.getByRole('link', { name: 'Review apr-5' })).toHaveAttribute('href', '#/approvals/apr-5');
+    expect(screen.queryByRole('button', { name: /approve|deny/i })).toBeNull();
+  });
+
+  it('[AT-UI-05] Up next keeps oldest-first order but flags a request that will lapse sooner', async () => {
+    const later = { ...REFUND_PREVIEW, target: { ...(REFUND_PREVIEW['target'] as JsonObject), order_id: 'order-A-9' } };
+    mockServer({
+      'GET /console/v1/approvals': {
+        approvals: [queued('apr-1', 10), queued('apr-2', 2.5, [], later), queued('apr-3', 1.5, ['user-alice'])],
+      },
+    });
+    const { unmount } = render(<ApprovalInbox principal="user-alice" />);
+    const upNext = await screen.findByRole('region', { name: 'Up next' });
+    expect(within(upNext).getByRole('link', { name: 'Review the next request waiting for you' })).toHaveAttribute(
+      'href',
+      '#/approvals/apr-1',
+    );
+    // apr-3 expires first but I already voted on it, so only apr-2 is flagged.
+    const sooner = within(upNext).getByRole('link', { name: 'Refund 25.00 USD on order order-A-9 (customer cust-A)' });
+    expect(sooner).toHaveAttribute('href', '#/approvals/apr-2');
+    expect(sooner.closest('p')).toHaveTextContent('Expiring sooner: Refund 25.00 USD on order order-A-9 (customer cust-A) (Expiring soon: 2 min left)');
+    unmount();
+    // When the next request is itself the soonest to lapse, nothing else is flagged.
+    mockServer({ 'GET /console/v1/approvals': { approvals: [queued('apr-2', 2.5, [], later), queued('apr-1', 10)] } });
+    render(<ApprovalInbox principal="user-alice" />);
+    expect(await screen.findByRole('region', { name: 'Up next' })).not.toHaveTextContent('Expiring sooner');
+  });
+
   it('[AT-QUEUE-09] when nothing waits for me the inbox says so instead of showing an empty table', async () => {
     mockServer({ 'GET /console/v1/approvals': { approvals: [queued('apr-1', 10, ['user-alice'])] } });
     render(<ApprovalInbox principal="user-alice" />);

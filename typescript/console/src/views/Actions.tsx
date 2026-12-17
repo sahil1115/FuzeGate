@@ -12,13 +12,23 @@ import {
 } from '../actions/attention';
 import { consoleApi } from '../api/console';
 import type { JsonObject } from '../api/http';
-import { bool, num, obj, objects, optObj, optStr, str } from '../api/json';
+import { obj, objects, optObj, optStr, str } from '../api/json';
 import { useNow } from '../approvals/queue';
-import { Digest, Field, JsonTree, Section, Status } from '../components/Fields';
+import { Digest, JsonTree, Section, Status } from '../components/Fields';
 import { RouteLink } from '../components/RouteLink';
 import { SafeText } from '../components/SafeText';
 import { Empty, ErrorState, Loading, useLoad, useLoadValue } from '../components/States';
 import { go } from '../router';
+import {
+  ActionGlance,
+  ActionHero,
+  ApprovalCards,
+  Attempts,
+  EffectFacts,
+  Journey,
+  ReservationFacts,
+  TaskBinding,
+} from './ActionCase';
 
 function ActionRows({
   actions,
@@ -262,6 +272,7 @@ export function ActionList({ state }: { state?: string | undefined }) {
 
 export function ActionDetail({ id }: { id: string }) {
   const [loaded, reload] = useLoad(() => consoleApi.action(id), `action:${id}`);
+  const now = useNow(30_000);
   if (loaded.state === 'loading') return <Loading what="the action" />;
   if (loaded.state === 'error') return <ErrorState error={loaded.error} onRetry={reload} />;
   const a = loaded.data;
@@ -269,143 +280,70 @@ export function ActionDetail({ id }: { id: string }) {
   const effect = optObj(a, 'effect');
   const policy = optObj(a, 'policy');
   const binding = optObj(a, 'task_binding');
-  const timeline = objects(a, 'timeline');
   const evidence = obj(a, 'evidence');
   return (
-    <div>
-      <h1 tabIndex={-1}>
-        Action <SafeText text={id} />
-      </h1>
-      <dl className="summary">
-        <Field label="Operation">
-          <SafeText text={str(a, 'operation')} />
-        </Field>
-        <Field label="State">
-          <Status value={str(a, 'state')} />
-        </Field>
-        <Field label="Response release">
-          <Status value={str(a, 'release_status')} />
-        </Field>
-      </dl>
-      {bool(a, 'hard_denied') ? (
-        <div className="banner denied" role="alert">
-          <strong>Denied.</strong> A denial is final. FuzeGate has no override for it, in this
-          console or any API. If the denial is wrong, change the policy or the task through their
-          own reviewed processes and have the agent propose again.
-        </div>
-      ) : null}
-      {str(a, 'state') === 'UNKNOWN' ? (
-        <div className="banner stale" role="alert">
-          <strong>Outcome UNKNOWN.</strong> The effect may or may not have happened. Its
-          reservation stays held until reconciliation establishes the outcome; it is never resent.
-        </div>
-      ) : null}
+    <div className="workspace-page action-page">
+      <ActionHero a={a} id={id} />
+      <ActionGlance a={a} now={now} />
       <Section title="Timeline (durable state transitions)">
-        {timeline.length === 0 ? (
-          <Empty>No transitions recorded.</Empty>
-        ) : (
-          <ol className="timeline">
-            {timeline.map((t) => (
-              <li key={num(t, 'seq')}>
-                <SafeText text={str(t, 'occurred_at')} /> — <Status value={str(t, 'from_state')} />{' '}
-                → <Status value={str(t, 'to_state')} /> by <SafeText text={str(t, 'actor')} /> (
-                <SafeText text={str(t, 'reason_code')} />)
-              </li>
-            ))}
-          </ol>
-        )}
+        <Journey a={a} />
       </Section>
-      {binding !== undefined ? (
-        <Section title="Task binding">
-          <dl>
-            <Field label="Task">
-              <RouteLink area="tasks" id={str(binding, 'task_id')}>
-                <SafeText text={str(binding, 'task_id')} />
-              </RouteLink>
-            </Field>
-            <Field label="Contract version">{num(binding, 'contract_version')}</Field>
-            <Field label="Lifecycle generation">{num(binding, 'lifecycle_generation')}</Field>
-            <Field label="Current task">
-              <JsonTree value={a['task']} label="Current task state" />
-            </Field>
-          </dl>
-        </Section>
-      ) : null}
-      <Section title="Budget reservation">
-        {reservation === undefined ? (
-          <Empty>No reservation was made for this action.</Empty>
-        ) : (
-          <dl>
-            <Field label="Reservation">
-              <SafeText text={str(reservation, 'reservation_id')} />
-            </Field>
-            <Field label="State">
-              <Status value={str(reservation, 'state')} />
-            </Field>
-            <Field label="Expires">
-              <SafeText text={str(reservation, 'expires_at')} />
-            </Field>
-            <Field label="Reserved quantities">
-              <JsonTree value={reservation['body']} label="Reservation" />
-            </Field>
-          </dl>
-        )}
-      </Section>
-      <Section title="Recorded effect">
-        {effect === undefined ? (
-          <Empty>No effect is recorded for this action.</Empty>
-        ) : (
-          <JsonTree value={effect} label="Effect" />
-        )}
-      </Section>
-      <Section title="Policy">
-        {policy === undefined ? (
-          <Empty>
-            No policy reference is available to the console for this action (it is in the evidence
-            journal).
-          </Empty>
-        ) : (
-          <JsonTree value={policy} label="Policy" />
-        )}
-      </Section>
-      <Section title="Approvals">
-        {objects(a, 'approvals').length === 0 ? (
-          <Empty>No approval requests.</Empty>
-        ) : (
-          <ul>
-            {objects(a, 'approvals').map((p) => (
-              <li key={str(p, 'approval_id')}>
-                <RouteLink area="approvals" id={str(p, 'approval_id')}>
-                  <SafeText text={str(p, 'approval_id')} />
-                </RouteLink>{' '}
-                <Status value={str(p, 'status')} />
-                {optStr(p, 'status_reason') !== undefined ? (
-                  <>
-                    {' '}
-                    (<SafeText text={optStr(p, 'status_reason') ?? ''} />)
-                  </>
-                ) : null}{' '}
-                — tier <SafeText text={str(p, 'tier')} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
-      <Section title="Execution attempts">
-        <JsonTree value={a['attempts']} label="Execution attempts" />
-      </Section>
-      <Section title="Evidence references">
-        <p className="note">
-          <SafeText text={str(evidence, 'note')} />
-        </p>
-        <ul>
-          {objects(evidence, 'references').map((r, i) => (
-            <li key={i}>
-              <SafeText text={str(r, 'kind')} />: <Digest value={str(r, 'digest')} />
-            </li>
-          ))}
-        </ul>
-      </Section>
+      <div className={binding !== undefined ? 'case-layout' : 'case-layout single'}>
+        <div className="case-main">
+          <div className="case-pair">
+            <Section title="Recorded effect">
+              {effect === undefined ? (
+                <Empty>No effect is recorded for this action.</Empty>
+              ) : (
+                <EffectFacts effect={effect} />
+              )}
+            </Section>
+            <Section title="Budget reservation">
+              {reservation === undefined ? (
+                <Empty>No reservation was made for this action.</Empty>
+              ) : (
+                <ReservationFacts reservation={reservation} />
+              )}
+            </Section>
+          </div>
+          <Section title="Approvals">
+            <ApprovalCards approvals={objects(a, 'approvals')} />
+          </Section>
+          <Section title="Execution attempts">
+            <Attempts attempts={a['attempts']} />
+          </Section>
+          <Section title="Policy">
+            {policy === undefined ? (
+              <Empty>
+                No policy reference is available to the console for this action (it is in the
+                evidence journal).
+              </Empty>
+            ) : (
+              <JsonTree value={policy} label="Policy" />
+            )}
+          </Section>
+          <Section title="Evidence references">
+            <p className="note">
+              <SafeText text={str(evidence, 'note')} />
+            </p>
+            <ul className="evidence-refs">
+              {objects(evidence, 'references').map((r, i) => (
+                <li key={i}>
+                  <span className="evidence-kind">
+                    <SafeText text={str(r, 'kind')} />
+                  </span>{' '}
+                  <Digest value={str(r, 'digest')} />
+                </li>
+              ))}
+            </ul>
+          </Section>
+        </div>
+        {binding !== undefined ? (
+          <div className="case-rail">
+            <TaskBinding binding={binding} task={a['task']} />
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
