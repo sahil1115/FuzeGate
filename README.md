@@ -6,7 +6,7 @@ boundary. The customer can test that identified bypass routes are blocked.**
 FuzeGate is an agent action authorization and containment plane. Its trusted core is Java; Python
 covers SDKs, AI integrations and adversarial tooling; TypeScript/React covers the console and TS SDK.
 
-> **Status (v0.1.0, pre-release): local pilot core and synthetic demo.** Verified locally against
+> **Status (v0.2.1): local pilot core, approval console and synthetic demo.** Verified locally against
 > real PostgreSQL with synthetic tenants, a synthetic refund provider and a development identity
 > provider. Not production-ready: no real provider adapters, no production IdP, secret store or
 > evidence retention, and no deployment target. Public sensitive dispatch and `model.generate` stay
@@ -26,8 +26,45 @@ covers SDKs, AI integrations and adversarial tooling; TypeScript/React covers th
   synthetic demo with an early console-port check and a read-only `demo-identify` that reports the
   applied migrations and file hashes of the running build.
 - **SDKs and tooling:** thin Python SDK, customer bypass suite and release tooling.
+- **Console (TypeScript/React, `typescript/console`):** approval inbox and exact-action decisions,
+  actions needing attention, task budget use, task review and containment. It is not an
+  authorization boundary: the Java backend checks every decision again.
 
-The console, the documentation and the test suites are kept outside this repository.
+Design documentation and some test suites are kept outside this repository.
+
+## Console
+
+**Live preview: <https://sahil1115.github.io/FuzeGate/>.** The preview runs entirely in your
+browser on synthetic data. It is not connected to FuzeGate: nothing in it authorizes, sends or
+stores anything, and changes reset on reload. The production console build does not contain the
+preview's synthetic backend.
+
+**Approval inbox.** Each request is summarised from the server's trusted preview. The inbox shows
+votes and time left, and offers the next request waiting for you. There is no bulk approval.
+
+![Approval inbox](assets/screenshots/approval-inbox.png)
+
+**Task budget before you approve.** A refund request shows how much of the task's limits is used
+or held, including holds from refunds whose outcome is UNKNOWN. It also says whether approving
+would fit. The figures are advisory; FuzeGate checks the budget again when it reserves.
+
+![Over-budget refund flagged before approval](assets/screenshots/approval-over-budget.png)
+
+**Actions needing attention.** Every action not yet in a final state is listed, grouped by state:
+UNKNOWN outcomes first, then in-flight, waiting-for-approval and preparing. Each group lists the
+oldest first and flags work with no recent change. The list never claims "all clear" unless every
+state was read.
+
+![Actions needing attention](assets/screenshots/actions-needs-attention.png)
+
+**Budget used under a task.** The task page shows used, held and left against each of the task's
+cumulative ceilings.
+
+![Task budget](assets/screenshots/task-budget.png)
+
+Run the console checks with `python scripts/dev.py console-install`, then `console-check` (lint,
+types, unit tests, build) and `console-e2e` (Playwright). Rebuild the preview with
+`npm run build:pages` in `typescript/console`.
 
 ## Quick start
 

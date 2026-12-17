@@ -1,0 +1,506 @@
+import { useId, useState } from 'react';
+import { consoleApi } from '../api/console';
+import type { JsonObject } from '../api/http';
+import { bool, num, obj, objects, optNum, optObj, optStr, str } from '../api/json';
+import {
+  describeRemaining,
+  nextWaiting,
+  remainingMs,
+  safeSummary,
+  urgency,
+  useApprovalQueue,
+  useNow,
+  votedBy,
+  voteCount,
+  waitingFor,
+} from '../approvals/queue';
+import { Digest, Field, Section, Status } from '../components/Fields';
+import { RouteLink } from '../components/RouteLink';
+import { SafeText } from '../components/SafeText';
+import { describe, Empty, ErrorState, Loading, useLoad } from '../components/States';
+import { approvalRequirement, PreviewView } from './PreviewView';
+import { PriorRefundNoticeView } from './PriorRefundNotice';
+import { ApprovalBudget } from './TaskBudget';
+import type { PendingRefund } from '../api/taskBudget';
+
+const TYPED_LABELS: Record<string, string> = {
+  TARGET: 'Target',
+  AMOUNT: 'Amount',
+  RECIPIENT: 'Recipient',
+};
+
+function clock(at: number): string {
+  return new Date(at).toLocaleTimeString();
+}
+
+function TimeLeft({ approval, now }: { approval: JsonObject; now: number }) {
+  const remaining = remainingMs(approval, now);
+  const level = urgency(remaining);
+  const text = describeRemaining(remaining);
+  return (
+    <span className={level === 'ok' ? undefined : 'warn'}>
+      {level === 'soon' ? `Expiring soon: ${text}` : text}
+    </span>
+  );
+}
+
+function InboxRow({
+  approval,
+  principal,
+  now,
+  fresh,
+}: {
+  approval: JsonObject;
+  principal: string | null;
+  now: number;
+  fresh: boolean;
+}) {
+  const id = str(approval, 'approval_id');
+  const preview = optObj(approval, 'trusted_preview') ?? {};
+  const summary = safeSummary(preview);
+  const tier = optObj(preview, 'approval');
+  const task = optObj(preview, 'task');
+  const mine = votedBy(approval, principal);
+  return (
+    <tr className={waitingFor(approval, principal, now) ? undefined : 'done'}>
+      <td>
+        <RouteLink area="approvals" id={id}>
+          <SafeText text={id} />
+        </RouteLink>
+        {fresh ? <span className="badge new"> New</span> : null}
+      </td>
+      <td>
+        {summary !== undefined ? (
+          <SafeText text={summary} />
+        ) : (
+          <span className="muted">Summary unavailable; open the request to review it.</span>
+        )}
+        {task !== undefined && optStr(task, 'task_id') !== undefined ? (
+          <span className="muted">
+            {' '}
+            · task <SafeText text={optStr(task, 'task_id') ?? ''} />
+          </span>
+        ) : null}
+      </td>
+      <td>
+        <SafeText text={(tier !== undefined ? optStr(tier, 'tier') : undefined) ?? 'unknown'} />
+        {tier?.['mfa_required'] === true ? <span className="muted"> · MFA</span> : null}
+      </td>
+      <td>
+        {voteCount(approval)} of {optNum(approval, 'approvals_required') ?? '?'}
+        {mine ? <strong> · you voted</strong> : null}
+      </td>
+      <td>
+        <TimeLeft approval={approval} now={now} />
+      </td>
+    </tr>
+  );
+}
+
+/**
+ * The approver's queue: what each request is, how long it has left, who still needs to vote, and
+ * the next request to open. It refreshes itself while the approver is using the console. Each
+ * approval is still decided one exact action at a time on its own page.
+ */
+export function ApprovalInbox({ principal = null }: { principal?: string | null }) {
+  const [queue, refresh] = useApprovalQueue();
+  const now = useNow();
+  const [mineOnly, setMineOnly] = useState(true);
+  const { approvals, error, updatedAt, paused, baseline } = queue;
+  if (approvals === null) {
+    if (error !== null) return <ErrorState error={error} onRetry={refresh} />;
+    return <Loading what="approval requests" />;
+  }
+  const waiting = approvals.filter((a) => waitingFor(a, principal, now));
+  const shown = mineOnly ? waiting : approvals;
+  const next = nextWaiting(approvals, principal, now);
+  const nextSummary = next === undefined ? undefined : safeSummary(optObj(next, 'trusted_preview') ?? {});
+  return (
+    <div>
+      <h1>Approval inbox</h1>
+      <p className="note">
+        Pending exact-action approvals in your tenant, oldest first. Hard denials never appear here
+        and cannot be overridden. Each approval is decided on its own page; there is no bulk
+        approval.
+      </p>
+      <div className="queue-bar">
+        <button type="button" onClick={refresh}>
+          Refresh
+        </button>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={mineOnly}
+            onChange={(e) => {
+              setMineOnly(e.target.checked);
+            }}
+          />{' '}
+          Only requests waiting for my vote
+        </label>
+      </div>
+      <p role="status" aria-live="polite">
+        <strong>{waiting.length}</strong> waiting for your vote · {approvals.length} pending in your
+        tenant
+      </p>
+      <p className="note">
+        {updatedAt !== null ? `Updated ${clock(updatedAt)}. ` : null}
+        {paused
+          ? 'Auto-refresh is paused while this console is not being used, so your session can still time out. It resumes when you use the console.'
+          : 'Refreshes automatically while you use the console.'}{' '}
+        Time left uses this computer&apos;s clock; the server checks expiry itself.
+      </p>
+      {error !== null ? (
+        <p className="warn" role="alert">
+          Could not refresh: {describe(error).message} Showing the list from{' '}
+          {updatedAt !== null ? clock(updatedAt) : 'earlier'}.
+        </p>
+      ) : null}
+      {next !== undefined ? (
+        <p className="next">
+          <RouteLink area="approvals" id={str(next, 'approval_id')}>
+            Review the next request waiting for you
+          </RouteLink>
+          {nextSummary !== undefined ? (
+            <>
+              : <SafeText text={nextSummary} />
+            </>
+          ) : null}{' '}
+          (<TimeLeft approval={next} now={now} />)
+        </p>
+      ) : null}
+      {shown.length === 0 ? (
+        <Empty>
+          {approvals.length === 0
+            ? 'No approvals are waiting.'
+            : 'Nothing is waiting for your vote. Clear the filter to see every pending request.'}
+        </Empty>
+      ) : (
+        <table className="list">
+          <caption className="visually-hidden">Pending approvals</caption>
+          <thead>
+            <tr>
+              <th scope="col">Request</th>
+              <th scope="col">Exact action</th>
+              <th scope="col">Tier</th>
+              <th scope="col">Votes</th>
+              <th scope="col">Time left</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((a) => {
+              const id = str(a, 'approval_id');
+              return (
+                <InboxRow
+                  key={id}
+                  approval={a}
+                  principal={principal}
+                  now={now}
+                  fresh={baseline !== null && !baseline.has(id)}
+                />
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+/**
+ * After a decision, or on a request that can no longer be decided: the next request waiting for
+ * this approver, so working the queue never means going back to the inbox by hand.
+ */
+function NextRequest({ current, principal }: { current: string; principal: string | null }) {
+  const [loaded] = useLoad(() => consoleApi.approvals(), `next-after:${current}`);
+  const now = useNow();
+  if (loaded.state === 'loading') return <p className="note">Looking for the next request…</p>;
+  if (loaded.state === 'error') {
+    return (
+      <p className="note">
+        <a href="#/approvals">Back to the approval inbox</a>
+      </p>
+    );
+  }
+  let next: JsonObject | undefined;
+  try {
+    next = nextWaiting(objects(loaded.data, 'approvals'), principal, now, current);
+  } catch {
+    next = undefined;
+  }
+  if (next === undefined) {
+    return (
+      <p className="next">
+        No other request is waiting for your vote. <a href="#/approvals">Back to the approval inbox</a>
+      </p>
+    );
+  }
+  const summary = safeSummary(optObj(next, 'trusted_preview') ?? {});
+  return (
+    <p className="next">
+      <RouteLink area="approvals" id={str(next, 'approval_id')}>
+        Review the next request waiting for you
+      </RouteLink>
+      {summary !== undefined ? (
+        <>
+          : <SafeText text={summary} />
+        </>
+      ) : null}{' '}
+      (<TimeLeft approval={next} now={now} />)
+    </p>
+  );
+}
+
+function Freshness({ freshness }: { freshness: JsonObject }) {
+  if (!bool(freshness, 'reapproval_required')) return null;
+  const replaced = optStr(freshness, 'replaced_by');
+  return (
+    <div className="banner stale" role="alert">
+      <strong>This preview is no longer current.</strong> Reason:{' '}
+      <SafeText text={optStr(freshness, 'stale_reason') ?? 'UNKNOWN'} />. A new approval of a new
+      preview is required; this one cannot be approved.
+      {replaced !== undefined ? (
+        <>
+          {' '}
+          <RouteLink area="approvals" id={replaced}>
+            Open the current request
+          </RouteLink>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function DecisionForm({
+  approvalId,
+  previewDigest,
+  preview,
+  hints,
+  onDecided,
+}: {
+  approvalId: string;
+  previewDigest: string;
+  preview: JsonObject;
+  hints: JsonObject;
+  onDecided: (message: string) => void;
+}) {
+  const requirement = approvalRequirement(preview);
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const formId = useId();
+  const complete = requirement.typed.every((f) => (typed[f] ?? '') !== '');
+
+  const decide = async (decision: 'APPROVE' | 'DENY') => {
+    setBusy(true);
+    setError(null);
+    try {
+      // Only the verdict, the digest the server sent and the typed values leave the browser.
+      const result = await consoleApi.decide(
+        approvalId,
+        decision,
+        previewDigest,
+        decision === 'APPROVE' ? typed : {},
+      );
+      onDecided(
+        `Recorded ${decision}. Request status: ${str(result, 'status')} (${num(result, 'approvals')} of ${num(result, 'approvals_required')} approvals).`,
+      );
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Section title="Your decision">
+      <p className="note">
+        Tier <strong>{requirement.tier}</strong>; {requirement.required} distinct approval(s)
+        required{requirement.mfa ? '; multi-factor authentication required' : ''}. The server
+        checks your role, MFA, quorum, expiry and freshness again; these hints are advisory.
+      </p>
+      <ul className="hints">
+        {!bool(hints, 'holds_approver_role') ? (
+          <li className="warn">You do not hold the approver role for this operation.</li>
+        ) : null}
+        {requirement.mfa && !bool(hints, 'mfa_present') ? (
+          <li className="warn">Your sign-in carries no MFA; an approval will be refused.</li>
+        ) : null}
+        {bool(hints, 'already_voted') ? <li>You have already voted on this request.</li> : null}
+        {str(hints, 'mfa_assurance') === 'DEVELOPMENT_SIMULATED' ? (
+          <li className="warn">MFA here is simulated by a development identity provider.</li>
+        ) : null}
+      </ul>
+      <form
+        id={formId}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (complete && !busy) void decide('APPROVE');
+        }}
+      >
+        {requirement.typed.map((field) => {
+          const expected = requirement.confirmation[field];
+          return (
+            <div className="typed" key={field}>
+              <label htmlFor={`${formId}-${field}`}>
+                Type the {TYPED_LABELS[field] ?? field} exactly:{' '}
+                <code>
+                  <SafeText text={typeof expected === 'string' ? expected : '(unavailable)'} />
+                </code>
+              </label>
+              <input
+                id={`${formId}-${field}`}
+                autoComplete="off"
+                spellCheck={false}
+                value={typed[field] ?? ''}
+                onChange={(e) => {
+                  setTyped({ ...typed, [field]: e.target.value });
+                }}
+              />
+            </div>
+          );
+        })}
+        <div className="actions">
+          <button type="submit" className="approve" disabled={!complete || busy}>
+            Approve this exact action
+          </button>
+          <button
+            type="button"
+            className="deny"
+            disabled={busy}
+            onClick={() => {
+              void decide('DENY');
+            }}
+          >
+            Deny
+          </button>
+        </div>
+      </form>
+      {error !== null ? <ErrorState error={error} /> : null}
+    </Section>
+  );
+}
+
+/** A refund preview's budget use, or null for any other operation or a malformed amount. */
+function pendingRefund(preview: JsonObject): PendingRefund | null {
+  if (preview['operation'] !== 'refund.create') return null;
+  const amount = optObj(preview, 'amount');
+  const minor = amount?.['minor_units'];
+  const currency = amount?.['currency'];
+  if (typeof minor !== 'number' || !Number.isSafeInteger(minor) || minor < 0) return null;
+  if (typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency)) return null;
+  // As the planner counts it: unknown durability is durable, anything not REVERSIBLE is not.
+  const durable = preview['durable_side_effects'] !== false;
+  return { minor, currency, durable, irreversible: durable && preview['reversibility'] !== 'REVERSIBLE' };
+}
+
+export function ApprovalDetail({ id, principal = null }: { id: string; principal?: string | null }) {
+  const [loaded, reload] = useLoad(() => consoleApi.approval(id), `approval:${id}`);
+  const [outcome, setOutcome] = useState<string | null>(null);
+  if (loaded.state === 'loading') return <Loading what="the approval request" />;
+  if (loaded.state === 'error') return <ErrorState error={loaded.error} onRetry={reload} />;
+  const doc = loaded.data;
+  let approval: JsonObject;
+  let preview: JsonObject;
+  let digest: string;
+  try {
+    approval = obj(doc, 'approval');
+    preview = obj(approval, 'trusted_preview');
+    digest = str(approval, 'trusted_preview_digest');
+  } catch (e) {
+    return <ErrorState error={e} />;
+  }
+  const freshness = obj(doc, 'freshness');
+  const status = str(approval, 'status');
+  const rationale = optObj(approval, 'unverified_agent_rationale');
+  const task = obj(doc, 'task');
+  const open = status === 'PENDING' && !bool(freshness, 'reapproval_required');
+  return (
+    <div>
+      <h1 tabIndex={-1}>
+        Approval <SafeText text={id} />
+      </h1>
+      <dl className="summary">
+        <Field label="Status">
+          <Status value={status} />
+        </Field>
+        <Field label="Expires">
+          <SafeText text={str(approval, 'expires_at')} />
+        </Field>
+        <Field label="Votes">
+          {objects(approval, 'votes').length} of {num(approval, 'approvals_required')} required
+        </Field>
+        <Field label="Action">
+          <RouteLink area="actions" id={str(doc, 'action_id')}>
+            <SafeText text={str(doc, 'action_id')} />
+          </RouteLink>
+        </Field>
+      </dl>
+      <Freshness freshness={freshness} />
+      <PriorRefundNoticeView raw={doc['prior_refund_notice']} refund={str(preview, 'operation') === 'refund.create'} />
+      {outcome !== null ? (
+        <div className="banner ok" role="status">
+          <p>{outcome}</p>
+          <NextRequest current={id} principal={principal} />
+        </div>
+      ) : null}
+      <Section title="Current task state">
+        <dl>
+          <Field label="Lifecycle">
+            <Status value={optStr(task, 'lifecycle_state') ?? 'UNAVAILABLE'} />
+          </Field>
+          <Field label="Current contract version">
+            {task['contract_version'] === undefined ? 'unavailable' : num(task, 'contract_version')}
+          </Field>
+          <Field label="Preview still bound to the current task">
+            {bool(freshness, 'task_current') ? 'yes' : <Status value="NOT_CURRENT" />}
+          </Field>
+        </dl>
+      </Section>
+      <ApprovalBudget raw={task['budget']} refund={open ? pendingRefund(preview) : null} />
+      <PreviewView preview={preview} digest={digest} />
+      <Section title="Unverified agent rationale" tone="untrusted">
+        <p className="note">
+          Written by the agent. FuzeGate did not verify it and it grants nothing. Links and markup
+          in it are shown as plain text.
+        </p>
+        {rationale !== undefined ? (
+          <SafeText text={str(rationale, 'text')} block />
+        ) : (
+          <Empty>The agent gave no rationale.</Empty>
+        )}
+      </Section>
+      {open ? (
+        <DecisionForm
+          approvalId={id}
+          previewDigest={digest}
+          preview={preview}
+          hints={obj(doc, 'caller_hints')}
+          onDecided={(message) => {
+            setOutcome(message);
+            reload();
+          }}
+        />
+      ) : (
+        <Section title="Decision">
+          <p>
+            No decision can be recorded on this request (status <Status value={status} />
+            {optStr(approval, 'status_reason') !== undefined ? (
+              <>
+                , <SafeText text={optStr(approval, 'status_reason') ?? ''} />
+              </>
+            ) : null}
+            ). There is no override.
+          </p>
+          {outcome === null ? <NextRequest current={id} principal={principal} /> : null}
+        </Section>
+      )}
+      <p className="note">
+        Preview digest: <Digest value={digest} />
+      </p>
+    </div>
+  );
+}
+
+export function decisionError(error: unknown): string {
+  return describe(error).message;
+}

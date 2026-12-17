@@ -1,0 +1,378 @@
+/* FuzeGate console. Local fonts only (no remote resources); high-contrast status colours. */
+:root {
+  --fg-ink: #14181f;
+  --fg-muted: #4a5361;
+  --fg-bg: #f7f8fa;
+  --fg-panel: #ffffff;
+  --fg-line: #cfd5de;
+  --fg-brand: #0b4f8a;
+  --fg-trusted: #0b4f8a;
+  --fg-untrusted: #8a4b00;
+  --fg-alarm: #a4161a;
+  --fg-ok: #1b6e3a;
+  --fg-focus: #ffbf47;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: var(--fg-ink);
+  background: var(--fg-bg);
+  line-height: 1.45;
+}
+
+body {
+  margin: 0;
+}
+
+:focus-visible {
+  outline: 3px solid var(--fg-focus);
+  outline-offset: 2px;
+}
+
+.shell > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.5rem 1rem;
+  background: var(--fg-brand);
+  color: #fff;
+}
+
+.shell > header a {
+  color: #fff;
+}
+
+.shell > header ul {
+  display: flex;
+  gap: 1rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.shell > header a[aria-current='page'] {
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.brand {
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  margin: 0;
+}
+
+.who {
+  margin: 0 0 0 auto;
+  font-size: 0.9rem;
+}
+
+.skip {
+  position: absolute;
+  left: -10000px;
+}
+
+.skip:focus {
+  position: static;
+}
+
+.content,
+.signin {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+.panel {
+  background: var(--fg-panel);
+  border: 1px solid var(--fg-line);
+  border-left-width: 6px;
+  border-radius: 4px;
+  padding: 0.75rem 1rem;
+  margin: 1rem 0;
+}
+
+.panel.trusted {
+  border-left-color: var(--fg-trusted);
+}
+
+.panel.untrusted {
+  border-left-color: var(--fg-untrusted);
+  background: #fff8ef;
+}
+
+.panel.warning {
+  border-left-color: var(--fg-alarm);
+}
+
+.panel h2 {
+  font-size: 1.1rem;
+  margin-top: 0;
+}
+
+.headline {
+  font-size: 1.25rem;
+}
+
+dl {
+  margin: 0;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: minmax(10rem, 16rem) 1fr;
+  gap: 0.5rem;
+  padding: 0.2rem 0;
+  border-bottom: 1px dotted var(--fg-line);
+}
+
+dt {
+  color: var(--fg-muted);
+}
+
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.untrusted-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  background: #fffdf8;
+  border: 1px dashed var(--fg-untrusted);
+  padding: 0.5rem;
+  margin: 0.25rem 0;
+  max-height: 24rem;
+  overflow: auto;
+}
+
+.digest,
+code {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+.status.alarm,
+.warn {
+  color: var(--fg-alarm);
+  font-weight: 700;
+}
+
+.muted,
+.note {
+  color: var(--fg-muted);
+}
+
+.banner {
+  border-radius: 4px;
+  padding: 0.75rem 1rem;
+  margin: 1rem 0;
+  border: 2px solid var(--fg-line);
+}
+
+.banner.stale,
+.banner.denied {
+  border-color: var(--fg-alarm);
+  background: #fdecec;
+}
+
+.banner.scope {
+  border-color: var(--fg-untrusted);
+  background: #fff4e5;
+}
+
+.banner.ok {
+  border-color: var(--fg-ok);
+  background: #edf7f0;
+}
+
+.badge.untrusted {
+  color: var(--fg-untrusted);
+  border: 1px solid var(--fg-untrusted);
+  border-radius: 3px;
+  padding: 0 0.3rem;
+  font-size: 0.85rem;
+}
+
+.slot.agent {
+  border-left: 4px solid var(--fg-untrusted);
+  padding-left: 0.5rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+}
+
+button {
+  font: inherit;
+  padding: 0.4rem 0.9rem;
+  border-radius: 4px;
+  border: 1px solid var(--fg-ink);
+  background: #fff;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+button.approve {
+  background: var(--fg-ok);
+  color: #fff;
+  border-color: var(--fg-ok);
+}
+
+button.deny {
+  background: var(--fg-alarm);
+  color: #fff;
+  border-color: var(--fg-alarm);
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+  padding: 0.3rem;
+  min-width: 16rem;
+}
+
+textarea {
+  width: 100%;
+  min-height: 4rem;
+}
+
+label {
+  display: block;
+  margin: 0.4rem 0 0.2rem;
+}
+
+label.check {
+  display: inline-flex;
+  gap: 0.3rem;
+  margin-right: 1rem;
+}
+
+.row {
+  margin: 0.5rem 0;
+}
+
+table.list,
+table.diff {
+  border-collapse: collapse;
+  width: 100%;
+  background: var(--fg-panel);
+}
+
+table.list th,
+table.list td,
+table.diff th,
+table.diff td {
+  text-align: left;
+  border-bottom: 1px solid var(--fg-line);
+  padding: 0.4rem;
+  vertical-align: top;
+}
+
+table.diff tr.changed {
+  background: #fff4e5;
+}
+
+.state.error {
+  color: var(--fg-alarm);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Setup draft (ENV-LOCAL development preview). */
+ol.steps {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0;
+}
+ol.steps button[aria-current='step'] {
+  font-weight: 700;
+  outline: 2px solid currentColor;
+}
+.setup-field {
+  margin: 0.75rem 0;
+}
+.setup-field input,
+.setup-field select {
+  display: block;
+  width: 100%;
+  max-width: 40rem;
+}
+.setup fieldset {
+  margin: 0.5rem 0;
+}
+
+.queue-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+}
+
+.queue-bar input[type='checkbox'] {
+  min-width: 0;
+}
+
+.badge.new {
+  color: var(--fg-ok);
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+table.list tr.done td {
+  color: var(--fg-muted);
+}
+
+.next {
+  margin: 0.75rem 0;
+}
+
+.attention-group {
+  border-left: 4px solid var(--fg-line);
+  padding-left: 0.75rem;
+  margin: 1rem 0;
+}
+
+.attention-group.unknown {
+  border-left-color: var(--fg-alarm);
+}
+
+.filter-link {
+  margin-right: 0.5rem;
+}
+
+/* Task budget: the table carries the figures; the meter is a glance only. */
+table.budget meter {
+  display: block;
+  width: 8rem;
+  margin-top: 0.25rem;
+}
+table.budget tr.exhausted th,
+table.budget tr.exhausted td:last-child {
+  font-weight: 600;
+}
+
+/* Public preview build only: the synthetic-data label. */
+.preview-banner {
+  background: #fff4ce;
+  border-bottom: 2px solid #c19c00;
+  color: #3b2f00;
+  font-weight: 600;
+  padding: 0.5rem 1rem;
+  text-align: center;
+}

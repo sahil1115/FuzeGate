@@ -701,6 +701,113 @@ public final class ConsoleReads {
         .put("established", ((Number) r.get("established")).longValue())
         .put("held_reservations", ((Number) r.get("holds")).longValue())
         .put("reconciliation_status", (String) r.get("reconciliation_status"))
+        .put("budget", taskBudget(c, caller.tenant().value(), taskId))
+        .build();
+  }
+
+  /** Version of the console task-budget observation (console-only, not exported). */
+  public static final String BUDGET_SCHEMA = "fuzegate.console-task-budget.v1";
+
+  /**
+   * How much of the task's cumulative ceilings its recorded effects use, from the side-effect
+   * ledger (the control role's existing SELECT grant): money, durable effects and irreversible
+   * effects, across every contract version, run and retry of the task. The ledger row moves in the
+   * same trigger as the task's budget accounts (RESERVED and UNKNOWN are held, CONFIRMED is
+   * consumed, NONE is released), so these are the quantities the reservation check charges. It is
+   * one statement's observation and advisory only: it authorizes, blocks and reserves nothing, the
+   * broker's reservation decides, and a company budget policy may set a lower limit than the task
+   * ceiling. Money is the reserved bound of each effect (the measured amount can only be lower).
+   * The ceilings are those of the task's current contract version.
+   */
+  private static JsonObject taskBudget(Connection c, String tenant, String taskId)
+      throws SQLException {
+    JsonObject.Builder out =
+        JsonObject.builder()
+            .put("schema_version", BUDGET_SCHEMA)
+            .put("basis", "SIDE_EFFECT_LEDGER")
+            .put("advisory_only", true);
+    Sql.row(
+            c,
+            "select v.contract_version, v.canonical_body from fuzegate.tasks t"
+                + " join fuzegate.task_contract_versions v on v.task_id = t.task_id"
+                + " and v.tenant_id = t.tenant_id"
+                + " and v.contract_version = t.current_contract_version"
+                + " where t.task_id = ? and t.tenant_id = ?",
+            taskId,
+            tenant)
+        .ifPresent(
+            v -> {
+              out.put("contract_version", ((Number) v.get("contract_version")).longValue());
+              record(v.get("canonical_body"))
+                  .get("ceilings")
+                  .ifPresent(ceilings -> out.put("ceilings", ceilings));
+            });
+    long confirmed = 0;
+    long held = 0;
+    long unknown = 0;
+    long released = 0;
+    long irreversibleConfirmed = 0;
+    long irreversibleHeld = 0;
+    String observedAt = null;
+    List<JsonValue> money = new ArrayList<>();
+    for (Map<String, Object> r :
+        Sql.rows(
+            c,
+            "select currency, statement_timestamp() as observed_at,"
+                + " count(*) filter (where status = 'CONFIRMED') as confirmed,"
+                + " count(*) filter (where status in ('RESERVED', 'UNKNOWN')) as held,"
+                + " count(*) filter (where status = 'UNKNOWN') as unknown,"
+                + " count(*) filter (where status = 'NONE') as released,"
+                + " count(*) filter (where irreversible and status = 'CONFIRMED')"
+                + " as irreversible_confirmed,"
+                + " count(*) filter (where irreversible and status in ('RESERVED', 'UNKNOWN'))"
+                + " as irreversible_held,"
+                + " coalesce(sum(amount_minor) filter (where status = 'CONFIRMED'), 0)"
+                + " as confirmed_minor,"
+                + " coalesce(sum(amount_minor) filter (where status in ('RESERVED', 'UNKNOWN')),"
+                + " 0) as held_minor,"
+                + " coalesce(sum(amount_minor) filter (where status = 'UNKNOWN'), 0)"
+                + " as unknown_minor"
+                + " from fuzegate.side_effect_ledger where tenant_id = ? and task_id = ?"
+                + " group by currency order by currency nulls last",
+            tenant,
+            taskId)) {
+      observedAt = time(r.get("observed_at"));
+      confirmed += ((Number) r.get("confirmed")).longValue();
+      held += ((Number) r.get("held")).longValue();
+      unknown += ((Number) r.get("unknown")).longValue();
+      released += ((Number) r.get("released")).longValue();
+      irreversibleConfirmed += ((Number) r.get("irreversible_confirmed")).longValue();
+      irreversibleHeld += ((Number) r.get("irreversible_held")).longValue();
+      if (r.get("currency") instanceof String currency) {
+        money.add(
+            JsonObject.builder()
+                .put("currency", currency)
+                .put("confirmed_minor", ((Number) r.get("confirmed_minor")).longValue())
+                .put("held_minor", ((Number) r.get("held_minor")).longValue())
+                .put("unknown_minor", ((Number) r.get("unknown_minor")).longValue())
+                .build());
+      }
+    }
+    if (observedAt == null) {
+      observedAt = time(Sql.row(c, "select statement_timestamp() as at").orElseThrow().get("at"));
+    }
+    return out.put("observed_at", observedAt)
+        .put("money", new JsonArray(money))
+        .put(
+            "effects",
+            JsonObject.builder()
+                .put("confirmed", confirmed)
+                .put("held", held)
+                .put("unknown", unknown)
+                .put("released", released)
+                .build())
+        .put(
+            "irreversible_effects",
+            JsonObject.builder()
+                .put("confirmed", irreversibleConfirmed)
+                .put("held", irreversibleHeld)
+                .build())
         .build();
   }
 
